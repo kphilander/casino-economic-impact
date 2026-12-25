@@ -655,3 +655,111 @@ describe('national gaming rate for direct jobs', () => {
     }
   });
 });
+
+describe('corrections of December 2026', () => {
+  const sum = (v: Float64Array) => v.reduce((s, x) => s + x, 0);
+  const typeIComp = (r: ReturnType<typeof activityResponse>) => sum(r.compensation.direct) + sum(r.compensation.indirect);
+
+  test('induced effects are one household-spending vector times Type I compensation', async () => {
+    // The closed model's own identity, read from L2: induced output per dollar
+    // of Type I compensation is the same for every industry that starts it.
+    const model = await loadModel('PA');
+    const per = (r: ReturnType<typeof activityResponse>) => model.industries.map((_, i) => r.output.induced[i] / typeIComp(r));
+    const ref = per(model.respond('713'));
+    for (const code of ['721', '722', '711AS', '23']) {
+      per(model.respond(code)).forEach((v, i) => expect(v).toBeCloseTo(ref[i], 12));
+    }
+    // The gambling and online profiles keep that identity for every metric.
+    for (const key of ['gambling', 'online'] as const) {
+      const p = activityResponse(model, key);
+      per(p).forEach((v, i) => expect(v).toBeCloseTo(ref[i], 12));
+      const parent = key === 'gambling' ? model.respond('713') : activityResponse(model, 'gambling');
+      const k = typeIComp(p) / typeIComp(parent);
+      for (const m of ['va', 'compensation', 'topi', 'jobs', 'fte'] as const) {
+        expect(sum(p[m].induced)).toBeCloseTo(sum(parent[m].induced) * k, 12);
+      }
+    }
+    // The earlier rule overstated them.
+    const old = activityResponse(model, 'gambling', 'supplier');
+    expect(sum(old.jobs.induced) / sum(activityResponse(model, 'gambling').jobs.induced)).toBeGreaterThan(1.09);
+  });
+
+  test('observed zero jobs and wages are used, not ignored', async () => {
+    const model = await loadModel('NJ');
+    const a: Analysis = {
+      ...defaultAnalysis(), state: 'New Jersey', propertyType: 'ONLINE_CASINO',
+      revenue: { gaming: 100, food: null, lodging: null, other: null, total: null },
+    };
+    const none = computeScenario({ ...a, known: { ...a.known, gaming: { jobs: 0, wages: 0 } } }, model)!;
+    expect(none.totals.jobs.direct).toBe(0);
+    expect(none.totals.cashWages.direct).toBe(0);
+    expect(none.totals.compensation.direct).toBe(0);
+    expect(none.streams[0].impact.sources).toEqual({ jobs: 'user', compensation: 'user' });
+    // Induced effects keep only the supplier round's labor income.
+    const modeled = computeScenario(a, model)!;
+    expect(none.totals.jobs.induced).toBeLessThan(modeled.totals.jobs.induced);
+    expect(none.totals.jobs.indirect).toBeCloseTo(modeled.totals.jobs.indirect, 9);
+    // Empty fields still mean "use the model".
+    expect(modeled.streams[0].impact.sources.jobs).toBe('model');
+  });
+
+  test('total mode uses only a whole-property observation', async () => {
+    const model = await loadModel('PA');
+    const a: Analysis = {
+      ...defaultAnalysis(), state: 'Pennsylvania', propertyType: '713210', inputMode: 'total',
+      revenue: { gaming: null, food: null, lodging: null, other: null, total: 325 },
+    };
+    const plain = computeScenario(a, model)!;
+    // A departmental value left over from department mode does not replace the property.
+    const partial = computeScenario({ ...a, known: { ...a.known, food: { jobs: 200, wages: null } } }, model)!;
+    expect(partial.totals.jobs.direct).toBeCloseTo(plain.totals.jobs.direct, 9);
+    const whole = computeScenario({ ...a, known: { ...a.known, total: { jobs: 1100, wages: 45 } } }, model)!;
+    expect(whole.totals.jobs.direct).toBe(1100);
+    expect(whole.totals.cashWages.direct).toBe(45);
+    // Department mode ignores the whole-property value.
+    const dept = computeScenario({ ...a, inputMode: 'department', revenue: { gaming: 300, food: 20, lodging: null, other: 5, total: null }, known: { ...a.known, total: { jobs: 1100, wages: 45 } } }, model)!;
+    expect(dept.streams.every((s) => s.impact.sources.jobs !== 'user')).toBe(true);
+  });
+
+  test('links saved before December 2026 keep their total-mode observations', () => {
+    const old = { ...defaultAnalysis(), inputMode: 'total', known: { gaming: { jobs: 900, wages: 30 }, food: { jobs: 200, wages: 5 }, lodging: { jobs: null, wages: null }, other: { jobs: null, wages: null } } };
+    expect(migrate(old)!.known.total).toEqual({ jobs: 1100, wages: 35 });
+    expect(migrate({ ...old, inputMode: 'department' })!.known.total).toEqual({ jobs: null, wages: null });
+    const current = { ...old, known: { ...old.known, total: { jobs: 50, wages: null } } };
+    expect(migrate(current)!.known.total).toEqual({ jobs: 50, wages: null });
+    const a = migrate(current)!;
+    expect(decodeAnalysis(encodeAnalysis(a))).toEqual(a);
+  });
+
+  test('stand-alone direct jobs are continuous when complimentaries reach GGR', async () => {
+    const model = await loadModel('PA');
+    const at = (food: number) => computeScenario({
+      ...defaultAnalysis(), state: 'Pennsylvania', propertyType: '713210',
+      revenue: { gaming: 300, food: 20, lodging: null, other: 5, total: null }, comps: { food, lodging: null, other: null },
+    }, model)!;
+    const below = at(299.999), atLimit = at(300), above = at(400);
+    expect(atLimit.totals.jobs.direct).toBeCloseTo(below.totals.jobs.direct, 1);
+    expect(above.totals.jobs.direct).toBeCloseTo(atLimit.totals.jobs.direct, 9);
+    const g = atLimit.streams.find((s) => s.key === 'gaming')!;
+    expect(g.revenue).toBe(0);
+    expect(g.impact.sources.jobs).toBe('rate');
+    expect(g.impact.output.total).toBe(0);
+    expect(atLimit.gamingAccounts).toBeNull();
+    expect(atLimit.gamingTax!.amount).toBeCloseTo(below.gamingTax!.amount, 12);
+  });
+
+  test('construction alone is a result', async () => {
+    const model = await nv();
+    const a: Analysis = {
+      ...defaultAnalysis(), revenue: { gaming: null, food: null, lodging: null, other: null, total: null },
+      construction: { enabled: true, cost: 100, localShare: 60, years: 2 },
+    };
+    const r = computeScenario(a, model)!;
+    expect(r.streams).toEqual([]);
+    expect(r.totals.jobs.total).toBe(0);
+    expect(r.construction!.localSpend).toBe(60);
+    const withOps = computeScenario({ ...a, revenue: { ...defaultAnalysis().revenue } }, model)!;
+    expect(r.construction!.impact.jobs.total).toBeCloseTo(withOps.construction!.impact.jobs.total, 9);
+    expect(computeScenario({ ...a, construction: { ...a.construction, enabled: false } }, model)).toBeNull();
+  });
+});

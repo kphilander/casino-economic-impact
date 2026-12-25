@@ -143,15 +143,17 @@ online_multipliers <- gambling_mult %>%
     Type_I_Tax = Direct_Tax_Coef + (Parent_Type_I_Tax - Parent_Direct_Tax_Coef) *
       ONLINE_ADJUSTMENT_FACTORS$topi_mult_ratio,
 
-    # Adjust Type II multipliers (direct + indirect + induced)
-    Type_II_Output = Type_I_Output + (Type_II_Output - Parent_Type_I_Output) *
-      ONLINE_ADJUSTMENT_FACTORS$output_mult_ratio,
-    Type_II_VA = Type_I_VA + (Type_II_VA - Parent_Type_I_VA) *
-      ONLINE_ADJUSTMENT_FACTORS$va_mult_ratio,
-    Type_II_Wage = Type_I_Wage + (Type_II_Wage - Parent_Type_I_Wage) *
-      ONLINE_ADJUSTMENT_FACTORS$wage_mult_ratio,
-    Type_II_Tax = Type_I_Tax + (Type_II_Tax - Parent_Type_I_Tax) *
-      ONLINE_ADJUSTMENT_FACTORS$topi_mult_ratio,
+    # Induced effects follow household income: in the closed model the
+    # induced response is one household-spending vector times Type I
+    # compensation, so every induced increment of the gambling profile scales
+    # by online Type I compensation / gambling Type I compensation. This
+    # carries the lower direct compensation of online operators into the
+    # induced round.
+    Induced_Scale = Type_I_Wage / Parent_Type_I_Wage,
+    Type_II_Output = Type_I_Output + (Type_II_Output - Parent_Type_I_Output) * Induced_Scale,
+    Type_II_VA = Type_I_VA + (Type_II_VA - Parent_Type_I_VA) * Induced_Scale,
+    Type_II_Wage = Type_I_Wage + (Type_II_Wage - Parent_Type_I_Wage) * Induced_Scale,
+    Type_II_Tax = Type_I_Tax + (Type_II_Tax - Parent_Type_I_Tax) * Induced_Scale,
 
     # Adjust only the online operator's direct labor intensity. Indirect and
     # induced coefficients describe supplier and household-spending industries,
@@ -191,7 +193,7 @@ online_multipliers <- gambling_mult %>%
     Sector = "ONLINE",
     Sector_Name = "Online Gambling (iGaming & Sports Betting)"
   ) %>%
-  select(-starts_with("Parent_"))
+  select(-starts_with("Parent_"), -Induced_Scale)
 
 # ============================================================================
 # SELECT OUTPUT COLUMNS

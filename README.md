@@ -207,7 +207,7 @@ The IO tables contain only the blended sector **713** (Amusement, Gambling, and 
 | Supplier compensation increment | 1.047 |
 | Supplier TOPI increment | 0.940 |
 
-`generate_complete_multipliers.R` applies these ratios to StateIO 713. The same supplier-side ratios are applied to the induced increments because USEEIO is an open Type I model; supplier and induced jobs/GDP coefficients remain those of the industries where the effects occur. The old competing `0.89`/`0.63` calibration has been removed. See [Data Provenance](docs/data-provenance.md).
+`generate_complete_multipliers.R` applies these ratios to the direct and supplier effects of StateIO 713. Induced effects follow household income: every induced increment scales by gambling Type I compensation ÷ 713 Type I compensation (about 0.90), because the closed model's induced response is one household-spending vector times Type I compensation. Supplier and induced jobs/GDP coefficients remain those of the industries where the effects occur. The old competing `0.89`/`0.63` calibration has been removed. See [Data Provenance](docs/data-provenance.md).
 
 ## Data Sources
 

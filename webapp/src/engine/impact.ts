@@ -79,8 +79,17 @@ export interface StreamOptions {
   directJobsRevenue?: number | null;
 }
 
+/** An entered observation: zero counts (no in-state staff), null or a negative value does not. */
+const observed = (v: number | null | undefined): v is number => v != null && Number.isFinite(v) && v >= 0;
+
 export function streamImpact(response: Response, revenue: number, o: StreamOptions): Impact | null {
-  if (!(revenue > 0)) return null;
+  const userJobs = observed(o.knownJobs);
+  const jobsRate = !userJobs && o.directJobsPerMillion != null && o.directJobsPerMillion > 0 ? o.directJobsPerMillion : null;
+  const rateRevenue = jobsRate != null && o.directJobsRevenue != null && o.directJobsRevenue > 0 ? o.directJobsRevenue : revenue;
+  // A stream with no output of its own still has the direct jobs of the
+  // national rate when the rate applies to a separate revenue base (all of a
+  // stand-alone casino's GGR when it is all complimentaries).
+  if (!(revenue > 0) && !(revenue === 0 && jobsRate != null && rateRevenue > 0)) return null;
   const t = Object.fromEntries(METRICS.map((m) => [m, Object.fromEntries(
     EFFECTS.map((e) => [e, response[m][e].reduce((s, v) => s + v, 0)]),
   ) as Record<Effect, number>])) as Record<Metric, Record<Effect, number>>;
@@ -93,7 +102,7 @@ export function streamImpact(response: Response, revenue: number, o: StreamOptio
   const factor = o.compensationFactor ?? 1;
   let compDirect: number;
   let compSource: Impact['sources']['compensation'];
-  if (o.knownWages != null && o.knownWages > 0) {
+  if (observed(o.knownWages)) {
     compDirect = o.knownWages / o.cashShare.direct;
     compSource = 'user';
   } else if (factor !== 1) {
@@ -111,9 +120,6 @@ export function streamImpact(response: Response, revenue: number, o: StreamOptio
   const inducedScale = compSource !== 'model' && modelTypeI > 0 ? (compDirect + compIndirect) / modelTypeI : 1;
   const compInduced = per('compensation', 'induced') * inducedScale;
 
-  const userJobs = o.knownJobs != null && o.knownJobs > 0;
-  const jobsRate = !userJobs && o.directJobsPerMillion != null && o.directJobsPerMillion > 0 ? o.directJobsPerMillion : null;
-  const rateRevenue = jobsRate != null && o.directJobsRevenue != null && o.directJobsRevenue > 0 ? o.directJobsRevenue : revenue;
   const jobsDirect = userJobs ? o.knownJobs!
     : jobsRate != null ? rateRevenue * o.deflator * jobsRate
       : jobsDollars * t.jobs.direct;

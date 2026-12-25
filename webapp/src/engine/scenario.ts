@@ -13,6 +13,7 @@ import fiscalAssumptions from '../data/fiscalAssumptions.json';
 import wageBasisData from '../data/wageBasis.json';
 import payrollAdjustmentData from '../data/payrollAdjustment.json';
 import type { RegionalModel } from './io';
+import type { InducedRule } from './profiles';
 import { ACTIVITIES, activityResponse, directFtePerJob, type ActivityKey } from './activities';
 import { addImpacts, scaleImpact, streamImpact, type Effects, type Impact, type ImpactMetric, type JobsRange } from './impact';
 import { buildFiscal, type Fiscal, type FiscalData } from './fiscal';
@@ -49,6 +50,7 @@ const DEPARTMENT_ACTIVITY: Record<Department, ActivityKey> = {
   gaming: 'gambling', food: 'food', lodging: 'lodging', other: 'other',
 };
 
+/** Observed values; null = not entered. Zero is an observation (e.g. no in-state staff). */
 export interface KnownData { jobs: number | null; wages: number | null }
 
 /** Departments that receive complimentaries (comped rooms, meals, drinks, shows). */
@@ -64,8 +66,11 @@ export interface Analysis {
   inputMode: 'department' | 'total';
   /** Revenue in $M of the dollar year. */
   revenue: Record<Department | 'total', number | null>;
-  /** Observed direct jobs and cash wages ($M) by department. */
-  known: Record<Department, KnownData>;
+  /**
+   * Observed direct jobs and cash wages ($M): by department in department
+   * mode, and for the whole property ('total') in total mode.
+   */
+  known: Record<Department | 'total', KnownData>;
   gamingTax: { customRate: number | null; slotSharePct: number };
   /**
    * Optional: retail value ($M) of complimentaries by receiving department,
@@ -80,9 +85,10 @@ export interface Analysis {
 
 export const emptyComps = (): Record<CompDepartment, number | null> => ({ food: null, lodging: null, other: null });
 
-export const emptyKnown = (): Record<Department, KnownData> => ({
+export const emptyKnown = (): Record<Department | 'total', KnownData> => ({
   gaming: { jobs: null, wages: null }, food: { jobs: null, wages: null },
   lodging: { jobs: null, wages: null }, other: { jobs: null, wages: null },
+  total: { jobs: null, wages: null },
 });
 
 export function defaultAnalysis(): Analysis {
@@ -308,6 +314,12 @@ export interface ScenarioOptions {
    * (the model before the national gaming rate of November 2026).
    */
   directJobs?: 'rate' | 'coefficient';
+  /**
+   * 'supplier' scales the induced effects of the gambling and online profiles
+   * by each metric's supplier-side ratio (the model before December 2026);
+   * for regression tests only.
+   */
+  induced?: InducedRule;
 }
 
 export function computeScenario(a: Analysis, model: RegionalModel, options: ScenarioOptions = {}): ScenarioResult | null {
@@ -341,10 +353,11 @@ export function computeScenario(a: Analysis, model: RegionalModel, options: Scen
   // gaming stream's own revenue (see below).
   let gamingJobsRevenue: number | null = null;
   if (a.inputMode === 'total') {
-    const sumKnown = (k: keyof KnownData) => DEPARTMENTS.reduce((s, d) => s + positive(a.known[d][k]), 0) || null;
+    // Only a whole-property observation replaces the whole property's direct
+    // values; departmental values entered in department mode do not.
     plan.push({
       key: 'total', label: PROPERTY_TYPES[a.propertyType].label, activity: online ? 'online' : 'gambling',
-      revenue: positive(a.revenue.total), known: { jobs: sumKnown('jobs'), wages: sumKnown('wages') },
+      revenue: positive(a.revenue.total), known: a.known.total ?? { jobs: null, wages: null },
     });
   } else if (online) {
     plan.push({
@@ -369,8 +382,11 @@ export function computeScenario(a: Analysis, model: RegionalModel, options: Scen
 
   const streams: Stream[] = [];
   for (const p of plan) {
-    if (!(p.revenue > 0)) continue;
-    const impact = streamImpact(activityResponse(model, p.activity), p.revenue, {
+    // A stand-alone gaming stream whose GGR is all complimentaries keeps its
+    // direct jobs, which the national rate puts on all of GGR.
+    const jobsOnly = p.key === 'gaming' && gamingJobsRevenue != null && gamingJobsRevenue > 0;
+    if (!(p.revenue > 0) && !jobsOnly) continue;
+    const impact = streamImpact(activityResponse(model, p.activity, options.induced), p.revenue, {
       deflator,
       knownJobs: p.known.jobs,
       knownWages: p.known.wages,
@@ -385,7 +401,11 @@ export function computeScenario(a: Analysis, model: RegionalModel, options: Scen
     });
     if (impact) streams.push({ key: p.key, label: p.label, activity: p.activity, revenue: p.revenue, impact });
   }
-  if (streams.length === 0) return null;
+  const c = a.construction;
+  const localSpend = positive(c.cost) * Math.min(100, Math.max(0, c.localShare ?? 100)) / 100;
+  const hasConstruction = c.enabled && localSpend > 0;
+  // Construction alone is a result; only an analysis with neither is empty.
+  if (streams.length === 0 && !hasConstruction) return null;
 
   const totals = addImpacts(streams.map((s) => s.impact)) as Totals;
   const adjusted = streams.filter((s) => s.impact.compensationAdjustment);
@@ -413,7 +433,7 @@ export function computeScenario(a: Analysis, model: RegionalModel, options: Scen
   }, fiscalData);
 
   let gamingAccounts: GamingAccounts | null = null;
-  if (gamingTax && gamingStream) {
+  if (gamingTax && gamingStream && gamingStream.revenue > 0) {
     const g = gamingStream.impact;
     const otherTopi = tribal ? 0 : NON_GAMING_TOPI_SHARE * g.topi.direct;
     gamingAccounts = {
@@ -427,9 +447,7 @@ export function computeScenario(a: Analysis, model: RegionalModel, options: Scen
   const net = share != null ? { share, totals: scaleImpact(totals, share) } : null;
 
   let construction: ConstructionResult | null = null;
-  const c = a.construction;
-  const localSpend = positive(c.cost) * Math.min(100, Math.max(0, c.localShare ?? 100)) / 100;
-  if (c.enabled && localSpend > 0) {
+  if (hasConstruction) {
     const impact = streamImpact(activityResponse(model, 'construction'), localSpend, {
       deflator,
       cashShare: { direct: WAGE_BASIS.sectors['23'] ?? WAGE_BASIS.private, ripple: WAGE_BASIS.private },

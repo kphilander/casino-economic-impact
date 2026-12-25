@@ -21,7 +21,7 @@ export function MobileSummary({ result, target, onShow }: {
     io.observe(el);
     return () => io.disconnect();
   }, [target]);
-  if (!result || resultsInView) return null;
+  if (!result || resultsInView || result.streams.length === 0) return null;
   const t = result.totals;
   return (
     <div className="mobile-summary" role="region" aria-label="Summary of results">

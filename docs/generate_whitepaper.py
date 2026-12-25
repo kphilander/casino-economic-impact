@@ -531,18 +531,20 @@ def build():
         ["Direct employee compensation", "0.863"],
         ["Direct TOPI", "0.609"],
         ["Direct jobs for each dollar of output", "0.540"],
-        ["Supplier and induced output", "0.967"],
-        ["Supplier and induced value added", "0.993"],
-        ["Supplier and induced compensation", "1.047"],
-        ["Supplier and induced TOPI", "0.940"],
+        ["Supplier output", "0.967"],
+        ["Supplier value added", "0.993"],
+        ["Supplier compensation", "1.047"],
+        ["Supplier TOPI", "0.940"],
     ], [3.8 * inch, 2.4 * inch]))
     el.append(Spacer(1, 10))
     el.append(body(
-        "The ratios multiply the direct effect and the supplier and induced increments for each "
-        "metric. USEEIO is a Type I model. Thus, the model uses the supplier ratios for the induced "
-        "increments too. Supplier and induced jobs change with value added. The jobs for each dollar "
-        "of supplier or induced GDP stay at the 713 values. Thus, these jobs keep the "
-        "industry distribution of 713."))
+        "The ratios multiply the direct effect and the supplier increment for each metric. "
+        "Supplier jobs change with value added: the jobs for each dollar of supplier GDP stay at "
+        "the 713 values. Induced effects follow household income. In the closed model the induced "
+        "response is one household-spending vector times the labor income of the direct and "
+        "supplier rounds, so all induced effects scale by gambling Type I compensation divided by "
+        "713 Type I compensation (about 0.90). Supplier and induced effects keep the industry "
+        "distribution of 713."))
     el.append(h2("5.2 Online operators"))
     el.append(body(
         "Online casino and sportsbook operators use the gambling response with operator ratios. "
@@ -555,14 +557,16 @@ def build():
         ["Direct labor income", "0.55"],
         ["Direct TOPI", "1.00"],
         ["Direct jobs for each dollar of value added", "0.23"],
-        ["Supplier and induced output and value added", "0.85"],
-        ["Supplier and induced labor income", "0.80"],
-        ["Supplier and induced TOPI", "0.90"],
+        ["Supplier output and value added", "0.85"],
+        ["Supplier labor income", "0.80"],
+        ["Supplier TOPI", "0.90"],
     ], [3.8 * inch, 2.4 * inch]))
     el.append(Spacer(1, 10))
     el.append(body(
-        "Direct FTEs use the FTE ratio of computer systems design (5415). The online values are "
-        "approximations from a small number of operators."))
+        "Direct FTEs use the FTE ratio of computer systems design (5415). Induced effects follow "
+        "household income, as in Section 5.1: they scale by online Type I compensation divided by "
+        "gambling Type I compensation. The online values are approximations from a small number "
+        "of operators."))
     el.append(h2("5.3 Departments and property types"))
     el.append(body("Each department uses one model sector."))
     el.append(table([

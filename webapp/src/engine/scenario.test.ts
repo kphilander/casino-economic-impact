@@ -111,7 +111,13 @@ function legacyShape(r: ScenarioResult) {
  * It also predates the national gaming rate for direct jobs (November 2026),
  * so the comparison keeps the state coefficient ({ directJobs: 'coefficient' }).
  * rules.test.ts checks the rate.
+ *
+ * It also predates induced effects that follow household income in the
+ * gambling and online profiles (December 2026), so the comparison scales them
+ * the earlier way ({ induced: 'supplier' }). io.test.ts checks the current
+ * rule against the R outputs, and rules.test.ts checks it against the closed model.
  */
+const LEGACY = { directJobs: 'coefficient', induced: 'supplier' } as const;
 const tableLoaders = import.meta.glob<StateTables>('../data/io/[A-Z][A-Z].json', { import: 'default' });
 const legacyModels = new Map<string, Promise<RegionalModel>>();
 
@@ -137,7 +143,7 @@ describe('rebuilt engine matches the pre-rebuild engine', () => {
   for (const c of legacy.cases) {
     test(c.id, async () => {
       const a = migrate(c.analysis)!;
-      const r = computeScenario(a, await modelFor(a.state), { directJobs: 'coefficient' })!;
+      const r = computeScenario(a, await modelFor(a.state), LEGACY)!;
       const errors: string[] = [];
       const revenue = r.streams.reduce((s, x) => s + x.revenue, 0) + (r.construction?.localSpend ?? 0);
       compare(withoutFte(legacyShape(r)), withoutFte(c.result), c.id, errors, ABS_PER_REVENUE * revenue);
@@ -150,7 +156,7 @@ describe('rebuilt engine matches the pre-rebuild engine', () => {
     const model = await modelFor(a.state);
     const errors: string[] = [];
     const abs = ABS_PER_REVENUE * 1.4 * 900;
-    const old = { directJobs: 'coefficient' } as const;
+    const old = LEGACY;
     // All taxes now include employee FICA; the case comparisons above check the
     // tax lines with it taken out, so the sweeps compare the other values.
     const rename = (p: { output: number; gdp: number; jobs: number; compensation: number; gamingTax: number }) =>

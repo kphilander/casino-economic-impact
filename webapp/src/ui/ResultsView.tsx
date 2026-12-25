@@ -287,6 +287,18 @@ function Construction({ r }: { r: ScenarioResult }) {
 export function ResultsView({ r, model }: { r: ScenarioResult; model: RegionalModel }) {
   const a = r.analysis;
   const title = a.name.trim() || `${PROPERTY_TYPES[a.propertyType].label}, ${a.state}`;
+  if (r.streams.length === 0) {
+    // Construction only: no operating revenue was entered.
+    return (
+      <div className="results">
+        <div className="results-head">
+          <h2>{title}</h2>
+          <p>Construction impact in {a.state}, in {r.dollarYear} dollars. Enter annual revenue to see the impact of operations.</p>
+        </div>
+        <Construction r={r} />
+      </div>
+    );
+  }
   return (
     <div className="results">
       <div className="results-head">

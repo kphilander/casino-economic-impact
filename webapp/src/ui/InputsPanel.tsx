@@ -31,10 +31,12 @@ export function InputsPanel({ analysis: a, update, result }: { analysis: Analysi
   const split = !tribal && a.gamingTax.customRate == null && (statutory.kind === 'splitTiered' || statutory.kind === 'splitFlat');
   const set = <K extends keyof Analysis>(k: K, val: Analysis[K]) => update((x) => ({ ...x, [k]: val }));
   const setRevenue = (k: Department | 'total', val: number | null) => update((x) => ({ ...x, revenue: { ...x.revenue, [k]: val } }));
-  const setKnown = (d: Department, k: 'jobs' | 'wages', val: number | null) =>
+  const setKnown = (d: Department | 'total', k: 'jobs' | 'wages', val: number | null) =>
     update((x) => ({ ...x, known: { ...x.known, [d]: { ...x.known[d], [k]: val } } }));
-  const knownCount = DEPARTMENTS.filter((d) => a.known[d].jobs != null || a.known[d].wages != null).length;
   const departments: readonly Department[] = online ? ['gaming'] : DEPARTMENTS;
+  // Total mode takes one whole-property observation; department mode one per department.
+  const knownKeys: readonly (Department | 'total')[] = a.inputMode === 'total' && !online ? ['total'] : departments;
+  const knownCount = knownKeys.filter((d) => a.known[d].jobs != null || a.known[d].wages != null).length;
   const revenueTotal = DEPARTMENTS.reduce((s, d) => s + (a.revenue[d] ?? 0), 0);
   const [confirmReset, setConfirmReset] = useState(false);
   const setComp = (d: CompDepartment, val: number | null) => update((x) => ({ ...x, comps: { ...x.comps, [d]: val } }));
@@ -153,12 +155,13 @@ export function InputsPanel({ analysis: a, update, result }: { analysis: Analysi
       <Section title="Observed jobs and wages" collapsible badge={knownCount ? `${knownCount} entered` : undefined}>
         <p className="note">
           Observed direct jobs and cash wages (W-2 payroll) replace the direct values of the model. Supplier jobs do not change. Induced effects change with labor income.
-          {a.inputMode === 'total' && !online ? ' With total revenue, the model adds the values for all departments.' : ''}
+          {a.inputMode === 'total' && !online ? ' With total revenue, enter values for the whole property.' : ''}
+          {' '}Zero is a value (for example, no staff in the state). Leave a field empty to use the model.
         </p>
         <p className="hint">Jobs: annual average filled jobs. Cash wages: payroll wages, as in QCEW. The model divides cash wages by the QCEW-to-BEA wage ratio of the industry to get labor income.</p>
-        {departments.map((d) => (
+        {knownKeys.map((d) => (
           <fieldset className="pair" key={d}>
-            <legend className="pair-label">{online ? 'Operations' : DEPARTMENT_LABELS[d]}</legend>
+            <legend className="pair-label">{online ? 'Operations' : d === 'total' ? 'Whole property' : DEPARTMENT_LABELS[d]}</legend>
             <NumberField label="Jobs" min={0} value={a.known[d].jobs} onChange={(n) => setKnown(d, 'jobs', n)} />
             <NumberField label="Cash wages" unit="$M" min={0} value={a.known[d].wages} onChange={(n) => setKnown(d, 'wages', n)} />
           </fieldset>

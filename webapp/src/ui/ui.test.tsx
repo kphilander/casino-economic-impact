@@ -87,3 +87,42 @@ describe('views render', () => {
     expect(total).not.toContain('Complimentaries (optional)');
   });
 });
+
+describe('edge cases of December 2026', () => {
+  test('observed zero direct jobs with wages: the explainer names the BEA-ratio round', async () => {
+    const model = await loadModel('NJ');
+    const a: Analysis = {
+      ...defaultAnalysis(), state: 'New Jersey', propertyType: 'ONLINE_CASINO',
+      revenue: { gaming: 100, food: null, lodging: null, other: null, total: null },
+      known: { ...defaultAnalysis().known, gaming: { jobs: 0, wages: 5 } },
+    };
+    const html = renderToStaticMarkup(<ResultsView r={computeScenario(a, model)!} model={model} />);
+    expect(html).toContain('BEA ratio (wages but no jobs)');
+    expect(html).toContain('A round with wages but no jobs has no average wage');
+  });
+
+  test('a zero-output gaming stream explains itself instead of revenue x coefficient', async () => {
+    const model = await loadModel('PA');
+    const a: Analysis = {
+      ...defaultAnalysis(), state: 'Pennsylvania', propertyType: '713210',
+      revenue: { gaming: 300, food: 20, lodging: null, other: 5, total: null }, comps: { food: 300, lodging: null, other: null },
+    };
+    const r = computeScenario(a, model)!;
+    // The explainer shows the first stream, which is the zero-output gaming stream.
+    expect(r.streams[0].revenue).toBe(0);
+    const html = renderToStaticMarkup(<ResultsView r={r} model={model} />);
+    expect(html).toContain('no output, because the complimentaries equal or exceed GGR');
+  });
+
+  test('construction alone renders the construction card only', async () => {
+    const model = await loadModel('NV');
+    const a: Analysis = {
+      ...defaultAnalysis(), revenue: { gaming: null, food: null, lodging: null, other: null, total: null },
+      construction: { enabled: true, cost: 100, localShare: 60, years: 2 },
+    };
+    const r = computeScenario(a, model)!;
+    const html = renderToStaticMarkup(<ResultsView r={r} model={model} />);
+    expect(html).toContain('Construction phase (one time)');
+    expect(html).not.toContain('Economic impact');
+  });
+});

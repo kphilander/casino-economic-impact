@@ -88,8 +88,10 @@ export function streamImpact(response: Response, revenue: number, o: StreamOptio
   const rateRevenue = jobsRate != null && o.directJobsRevenue != null && o.directJobsRevenue > 0 ? o.directJobsRevenue : revenue;
   // A stream with no output of its own is kept when its direct jobs have a
   // separate revenue base (all of a stand-alone casino's GGR when it is all
-  // complimentaries): it carries the rate's direct jobs, or observed values.
-  if (!(revenue > 0) && !(revenue === 0 && o.directJobsRevenue != null && o.directJobsRevenue > 0)) return null;
+  // complimentaries) and it carries something: the rate's direct jobs or
+  // observed values. A tribal casino, which has no rate, keeps only observed values.
+  const carries = jobsRate != null || userJobs || observed(o.knownWages);
+  if (!(revenue > 0) && !(revenue === 0 && o.directJobsRevenue != null && o.directJobsRevenue > 0 && carries)) return null;
   const t = Object.fromEntries(METRICS.map((m) => [m, Object.fromEntries(
     EFFECTS.map((e) => [e, response[m][e].reduce((s, v) => s + v, 0)]),
   ) as Record<Effect, number>])) as Record<Metric, Record<Effect, number>>;

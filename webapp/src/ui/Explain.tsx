@@ -76,6 +76,18 @@ function StreamTrace({ r, s }: { r: ScenarioResult; s: Stream }) {
   const imp = s.impact;
   const b = imp.basis;
   const pm = b.perMillion;
+  if (!(b.revenue > 0)) {
+    // Complimentaries equal or exceed GGR: the stream has no output, so no
+    // value is revenue x coefficient.
+    return (
+      <p className="table-title">
+        {s.label}: no output, because the complimentaries equal or exceed GGR. Direct jobs are{' '}
+        {imp.sources.jobs === 'user' ? 'observed' : <>the national rate on all of GGR ({money(b.directJobsRevenue)} × {coef(b.deflator, 4)} × {coef(b.directJobsPerMillion ?? 0, 2)} per $1M)</>}:{' '}
+        {jobs(imp.jobs.direct)}. Direct labor income is {imp.sources.compensation === 'user' ? 'observed' : 'zero'}: {money(imp.compensation.direct)}.
+        {' '}Induced effects follow that labor income: {jobs(imp.jobs.induced)} jobs and {money(imp.gdp.induced)} of GDP.
+      </p>
+    );
+  }
   const act = ACTIVITIES[s.activity];
   const applied = (m: Metric, e: Effect) => {
     let v = pm[m][e];
@@ -300,7 +312,9 @@ function PayrollAndIncome({ fiscal }: { fiscal: Fiscal }) {
                 return (
                   <tr key={e}>
                     <th scope="row">{EFFECT_LABEL[e]}</th>
-                    <td>{usd(x.avgWage)}</td><td>{usd(x.perWorker.federal)}</td><td>{usd(x.perWorker.state + x.perWorker.local)}</td>
+                    {x.method === 'bea_ratio'
+                      ? <td colSpan={3}>BEA ratio (wages but no jobs)</td>
+                      : <><td>{usd(x.avgWage)}</td><td>{usd(x.perWorker.federal)}</td><td>{usd(x.perWorker.state + x.perWorker.local)}</td></>}
                     <td>{money(x.federal, 2)}</td><td>{money(x.stateLocal, 2)}</td>
                   </tr>
                 );
@@ -332,7 +346,12 @@ function PayrollAndIncome({ fiscal }: { fiscal: Fiscal }) {
           <li>
             Income taxes: the tax on the average wage for a single filer with no dependents, multiplied by jobs. The model uses 2025 federal, state and typical
             local schedules, with the standard deduction and no credits.
+            {EFFECTS.some((e) => b.effects[e].income.method === 'bea_ratio') && <>{' '}A round with wages but no jobs has no average wage. Its income tax is the
+            BEA ratio of personal current taxes to wages for the state ({pct(st?.household_tax_ratio ?? 0, 1)}) × its cash wages, divided between federal and
+            state and local taxes in the proportions of the other rounds.</>}
           </li>
+        ) : fiscal.incomeTaxMethod === 'none' ? (
+          <li>Income taxes: none, because there are no cash wages to tax, or the state has no income-tax data.</li>
         ) : (
           <li>
             Income taxes: the BEA ratio of personal current taxes to wages for the state ({pct(st?.household_tax_ratio ?? 0, 1)}), multiplied by cash wages. This

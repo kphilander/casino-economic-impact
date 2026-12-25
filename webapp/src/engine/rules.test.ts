@@ -790,6 +790,36 @@ describe('corrections of December 2026', () => {
     expect(r.payrollAdjustment).toBeNull();
   });
 
+  test('a tribal stand-alone casino at the comps limit has no empty gaming stream', async () => {
+    const model = await loadModel('PA');
+    const a: Analysis = {
+      ...defaultAnalysis(), state: 'Pennsylvania', propertyType: '713210', ownership: 'tribal',
+      revenue: { gaming: 300, food: 20, lodging: null, other: 5, total: null }, comps: { food: 300, lodging: null, other: null },
+    };
+    expect(computeScenario(a, model)!.streams.map((s) => s.key)).not.toContain('gaming');
+    // Observed gaming jobs keep the stream.
+    const seen = computeScenario({ ...a, known: { ...a.known, gaming: { jobs: 400, wages: null } } }, model)!;
+    expect(seen.streams.find((s) => s.key === 'gaming')!.impact.jobs.direct).toBe(400);
+    // Without the national rate (the coefficient option), a commercial casino has no empty stream either.
+    const coef = computeScenario({ ...a, ownership: 'commercial' }, model, { directJobs: 'coefficient' })!;
+    expect(coef.streams.map((s) => s.key)).not.toContain('gaming');
+  });
+
+  test('income tax is kept when the per-worker rounds owe none', () => {
+    const data = fiscalDataFor('Nevada');
+    const z = { direct: 0, indirect: 0, induced: 0, total: 0 };
+    const f = buildFiscal({
+      cashWages: { direct: 5, indirect: 1, induced: 0, total: 6 },
+      jobs: { direct: 0, indirect: 100, induced: 0, total: 100 },
+      topi: z,
+    }, data);
+    const direct = f.basis.effects.direct.income.total;
+    expect(direct).toBeGreaterThan(0);
+    const inc = f.lines.filter((l) => l.key.startsWith('income_')).reduce((s, l) => s + l.total, 0);
+    expect(inc).toBeCloseTo(direct + f.basis.effects.indirect.income.total, 12);
+    expect(f.incomeTaxMethod).toBe('bea_ratio');
+  });
+
   test('construction alone is a result', async () => {
     const model = await nv();
     const a: Analysis = {

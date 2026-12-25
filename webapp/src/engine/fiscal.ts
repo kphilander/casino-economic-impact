@@ -107,17 +107,20 @@ export function buildFiscal(input: FiscalInput, data: FiscalData): Fiscal {
   // observed wages) falls back to the BEA ratio; its tax is divided between
   // levels in the proportions of the per-worker rounds, so no tax is dropped
   // from the level subtotals.
+  // If the per-worker rounds owe no income tax, there are no proportions, so
+  // all rounds are reported on the BEA-ratio line instead.
   const methods = EFFECTS.map((e) => income[e].method);
-  const method: IncomeTax['method'] = methods.includes('per_worker') ? 'per_worker' : methods.includes('bea_ratio') ? 'bea_ratio' : 'none';
+  const pw = EFFECTS.filter((e) => income[e].method === 'per_worker');
+  const fed = pw.reduce((t, e) => t + income[e].federal, 0);
+  const st = pw.reduce((t, e) => t + income[e].state, 0);
+  const loc = pw.reduce((t, e) => t + income[e].local, 0);
+  const all = fed + st + loc;
+  const method: IncomeTax['method'] = pw.length && (!methods.includes('bea_ratio') || all > 0) ? 'per_worker'
+    : methods.includes('bea_ratio') ? 'bea_ratio' : pw.length ? 'per_worker' : 'none';
   if (method === 'per_worker') {
-    const pw = EFFECTS.filter((e) => income[e].method === 'per_worker');
-    const fed = pw.reduce((t, e) => t + income[e].federal, 0);
-    const st = pw.reduce((t, e) => t + income[e].state, 0);
-    const loc = pw.reduce((t, e) => t + income[e].local, 0);
-    const all = fed + st + loc;
     for (const e of EFFECTS) {
       const x = income[e];
-      if (x.method !== 'bea_ratio' || !(all > 0)) continue;
+      if (x.method !== 'bea_ratio') continue;
       const state = x.total * (st / all);
       const local = x.total * (loc / all);
       income[e] = { ...x, federal: x.total * (fed / all), state, local, stateLocal: state + local };

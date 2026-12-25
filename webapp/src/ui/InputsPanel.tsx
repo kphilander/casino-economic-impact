@@ -35,8 +35,9 @@ export function InputsPanel({ analysis: a, update, result }: { analysis: Analysi
     update((x) => ({ ...x, known: { ...x.known, [d]: { ...x.known[d], [k]: val } } }));
   const departments: readonly Department[] = online ? ['gaming'] : DEPARTMENTS;
   // Total mode takes one whole-property observation; department mode one per department.
-  const knownKeys: readonly (Department | 'total')[] = a.inputMode === 'total' && !online ? ['total'] : departments;
-  const knownCount = knownKeys.filter((d) => a.known[d].jobs != null || a.known[d].wages != null).length;
+  const knownKeys: readonly (Department | 'total')[] = a.inputMode === 'total' ? ['total'] : departments;
+  const used = (v: number | null) => v != null && v >= 0;
+  const knownCount = knownKeys.filter((d) => used(a.known[d].jobs) || used(a.known[d].wages)).length;
   const revenueTotal = DEPARTMENTS.reduce((s, d) => s + (a.revenue[d] ?? 0), 0);
   const [confirmReset, setConfirmReset] = useState(false);
   const setComp = (d: CompDepartment, val: number | null) => update((x) => ({ ...x, comps: { ...x.comps, [d]: val } }));

@@ -8,7 +8,7 @@ import { loadModel } from './data';
 import { activityResponse } from './activities';
 import { streamImpact, type StreamOptions } from './impact';
 import { multipliers, type StateTables } from './io';
-import { householdSpendingRange } from './sensitivity';
+import { householdSpendingRange, sweepGgr } from './sensitivity';
 import { CPI, deflator } from './prices';
 import {
   GAMING_TAX, PAYROLL_ADJUSTMENT, WAGE_BASIS, compsApplied, computeScenario, defaultAnalysis, fiscalDataFor,
@@ -748,6 +748,48 @@ describe('corrections of December 2026', () => {
     expect(atLimit.gamingTax!.amount).toBeCloseTo(below.gamingTax!.amount, 12);
   });
 
+  test('observed zero direct jobs keep per-worker income taxes for every round', async () => {
+    const model = await loadModel('NJ');
+    const a: Analysis = {
+      ...defaultAnalysis(), state: 'New Jersey', propertyType: 'ONLINE_CASINO',
+      revenue: { gaming: 100, food: null, lodging: null, other: null, total: null },
+    };
+    for (const gaming of [{ jobs: 0, wages: null }, { jobs: 0, wages: 5 }, { jobs: 0, wages: 0 }, { jobs: null, wages: 0 }]) {
+      const r = computeScenario({ ...a, known: { ...a.known, gaming } }, model)!;
+      expect(r.fiscal.incomeTaxMethod).toBe('per_worker');
+      const keys = r.fiscal.lines.map((l) => l.key);
+      expect(keys).toContain('income_federal');
+      expect(keys).not.toContain('income_combined');
+      // Every tax is in one of the two level subtotals.
+      const t = r.fiscal.totals;
+      expect(t.federal.total + t.stateLocal.total).toBeCloseTo(t.all.total, 9);
+      const inc = r.fiscal.lines.filter((l) => l.key.startsWith('income_')).reduce((s, l) => s + l.total, 0);
+      const byRound = (['direct', 'indirect', 'induced'] as const).reduce((s, e) => s + r.fiscal.basis.effects[e].income.total, 0);
+      expect(inc).toBeCloseTo(byRound, 9);
+    }
+  });
+
+  test('a stand-alone gaming stream at the comps limit keeps observed jobs and wages', async () => {
+    const model = await loadModel('PA');
+    const at = (food: number, gaming: { jobs: number | null; wages: number | null }) => computeScenario({
+      ...defaultAnalysis(), state: 'Pennsylvania', propertyType: '713210',
+      revenue: { gaming: 300, food: 20, lodging: null, other: 5, total: null }, comps: { food, lodging: null, other: null },
+      known: { ...defaultAnalysis().known, gaming },
+    }, model)!;
+    const g = (r: ReturnType<typeof at>) => r.streams.find((s) => s.key === 'gaming')!.impact;
+    expect(g(at(300, { jobs: 500, wages: null })).jobs.direct).toBe(500);
+    // Observed wages at zero output still drive induced effects through household income.
+    const w = g(at(300, { jobs: null, wages: 20 }));
+    const wBelow = g(at(299.999, { jobs: null, wages: 20 }));
+    expect(w.compensation.induced).toBeGreaterThan(0);
+    expect(w.compensation.induced).toBeCloseTo(wBelow.compensation.induced, 3);
+    expect(w.jobs.induced).toBeCloseTo(wBelow.jobs.induced, 2);
+    // No gaming-tax adjustment of labor income that the stream does not have.
+    const r = at(300, { jobs: null, wages: null });
+    expect(g(r).compensationAdjustment).toBeNull();
+    expect(r.payrollAdjustment).toBeNull();
+  });
+
   test('construction alone is a result', async () => {
     const model = await nv();
     const a: Analysis = {
@@ -761,5 +803,7 @@ describe('corrections of December 2026', () => {
     const withOps = computeScenario({ ...a, revenue: { ...defaultAnalysis().revenue } }, model)!;
     expect(r.construction!.impact.jobs.total).toBeCloseTo(withOps.construction!.impact.jobs.total, 9);
     expect(computeScenario({ ...a, construction: { ...a.construction, enabled: false } }, model)).toBeNull();
+    // Sensitivity sweeps are of operating impacts, which it does not have.
+    expect(sweepGgr(a, model)).toEqual([]);
   });
 });

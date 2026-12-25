@@ -56,7 +56,7 @@ ONLINE_ADJUSTMENT_FACTORS <- list(
   topi_coef_ratio = 1.0,      # Online TOPI coef / Gambling TOPI coef
                                # Similar production tax treatment
 
-  # Multiplier ratios (applied to indirect/induced portions)
+  # Multiplier ratios (applied to the supplier portions; induced effects follow Type I compensation)
   output_mult_ratio = 0.85,   # Lower output multiplier - online supply chains
                                # are more geographically diffuse (tech, cloud)
 

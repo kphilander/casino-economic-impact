@@ -184,8 +184,10 @@ export function MethodView({ model }: { model: RegionalModel }) {
           </li>
           <li>
             <strong>Gambling.</strong> The StateIO 713 response, with national USEEIO 713200/US ratios: direct value added ×{ratio(NATIONAL.gambling.direct.va, 3)},
-            compensation ×{ratio(NATIONAL.gambling.direct.compensation, 3)}, jobs ×{ratio(NATIONAL.gambling.direct.jobs, 3)}; supplier and induced value added
-            ×{ratio(NATIONAL.gambling.increment.va, 3)}. All land-based property types use these coefficients for gaming revenue.
+            compensation ×{ratio(NATIONAL.gambling.direct.compensation, 3)}, jobs ×{ratio(NATIONAL.gambling.direct.jobs, 3)}; supplier value added
+            ×{ratio(NATIONAL.gambling.increment.va, 3)}. Induced effects follow household income: in the closed model they are one household-spending
+            vector times direct plus supplier labor income, so all of them change by the change in that income. All land-based property types use these
+            coefficients for gaming revenue.
           </li>
           <li>
             <strong>Labor income and the gaming tax.</strong> StateIO gives all states the national value-added mix. But casino revenue includes the state gaming
@@ -212,7 +214,8 @@ export function MethodView({ model }: { model: RegionalModel }) {
           <li>
             <strong>Online.</strong> The model uses approximate ratios from operator SEC filings (2024) on the gambling profile. Direct effects: value added
             ×{ratio(NATIONAL.online.direct.va, 2)}, compensation ×{ratio(NATIONAL.online.direct.compensation, 2)}, jobs for each dollar of value added
-            ×{ratio(NATIONAL.online.direct.jobsPerVa, 2)}. Supplier and induced effects: value added ×{ratio(NATIONAL.online.increment.va, 2)}.
+            ×{ratio(NATIONAL.online.direct.jobsPerVa, 2)}. Supplier effects: value added ×{ratio(NATIONAL.online.increment.va, 2)}. Induced effects change by the
+            change in direct plus supplier labor income.
           </li>
         </ul>
       </section>

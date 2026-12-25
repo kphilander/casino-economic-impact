@@ -64,10 +64,10 @@ const ROWS: { m: Metric; label: string; digits: number }[] = [
 function profileSentence(s: Stream): string | null {
   const g = NATIONAL.gambling;
   const o = NATIONAL.online;
-  const gamb = `Gambling (7132) coefficients start from the response of the state industry 713 (amusement, gambling and recreation). The model multiplies this response by national USEEIO 713200 ratios. For direct effects, the ratios are: GDP ×${coef(g.direct.va)}, labor income ×${coef(g.direct.compensation)}, taxes on production ×${coef(g.direct.topi)}, jobs ×${coef(g.direct.jobs)}. For supplier and induced effects, they are: output ×${coef(g.increment.output)}; GDP, jobs and FTEs ×${coef(g.increment.va)}; labor income ×${coef(g.increment.compensation)}.`;
+  const gamb = `Gambling (7132) coefficients start from the response of the state industry 713 (amusement, gambling and recreation). The model multiplies this response by national USEEIO 713200 ratios. For direct effects, the ratios are: GDP ×${coef(g.direct.va)}, labor income ×${coef(g.direct.compensation)}, taxes on production ×${coef(g.direct.topi)}, jobs ×${coef(g.direct.jobs)}. For supplier effects, they are: output ×${coef(g.increment.output)}; GDP, jobs and FTEs ×${coef(g.increment.va)}; labor income ×${coef(g.increment.compensation)}. Induced effects follow household income: all of them change by the change in direct plus supplier labor income.`;
   if (s.activity === 'gambling') return gamb;
   if (s.activity === 'online') {
-    return `${gamb} Online coefficients then use operator ratios. Direct effects: GDP ×${coef(o.direct.va, 2)}, labor income ×${coef(o.direct.compensation, 2)}, jobs ×${coef(o.direct.jobsPerVa * o.direct.va, 3)}. Supplier and induced effects: output and GDP ×${coef(o.increment.va, 2)}, labor income ×${coef(o.increment.compensation, 2)}. Direct FTEs use the FTE/job ratio of computer systems design (5415).`;
+    return `${gamb} Online coefficients then use operator ratios. Direct effects: GDP ×${coef(o.direct.va, 2)}, labor income ×${coef(o.direct.compensation, 2)}, jobs ×${coef(o.direct.jobsPerVa * o.direct.va, 3)}. Supplier effects: output and GDP ×${coef(o.increment.va, 2)}, labor income ×${coef(o.increment.compensation, 2)}. Induced effects change by the change in direct plus supplier labor income. Direct FTEs use the FTE/job ratio of computer systems design (5415).`;
   }
   return null;
 }
@@ -389,9 +389,9 @@ export function IndustriesExplain({ r, model, top }: { r: ScenarioResult; model:
       </div>
       {profiled && (
         <p className="footnote">
-          For gaming revenue, supplier and induced jobs change with value added (×{coef(NATIONAL.gambling.increment.va)}), and output changes with output
-          (×{coef(NATIONAL.gambling.increment.output)}). As a result, these jobs are approximately {pct(NATIONAL.gambling.increment.va / NATIONAL.gambling.increment.output - 1, 0)} different
-          from output × jobs per $1M.
+          For gaming revenue, supplier jobs change with value added (×{coef(NATIONAL.gambling.increment.va)}), and supplier output changes with output
+          (×{coef(NATIONAL.gambling.increment.output)}). As a result, supplier jobs are approximately {pct(NATIONAL.gambling.increment.va / NATIONAL.gambling.increment.output - 1, 0)} different
+          from output × jobs per $1M. Induced jobs and output change by the same factor.
         </p>
       )}
     </Explain>

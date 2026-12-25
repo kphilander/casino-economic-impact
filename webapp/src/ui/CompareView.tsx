@@ -91,8 +91,10 @@ export function CompareView(props: {
                   {results.map((r, i) => {
                     if (r === undefined) return <td key={i} className="muted">…</td>;
                     if (r === null) return <td key={i} className="muted">no revenue</td>;
+                    // Construction only: the rows are operating values, which it does not have.
+                    if (r.streams.length === 0) return <td key={i} className="muted">construction only</td>;
                     const v = get(r);
-                    const b = base ? get(base) : 0;
+                    const b = base && base.streams.length ? get(base) : 0;
                     return (
                       <td key={i}>
                         {fmt(v)}

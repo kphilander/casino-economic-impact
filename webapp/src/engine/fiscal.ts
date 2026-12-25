@@ -102,11 +102,32 @@ export function buildFiscal(input: FiscalInput, data: FiscalData): Fiscal {
     payroll[e] = payrollTax(input.cashWages[e], input.jobs[e], data.statePayroll, data.federalPayroll);
     income[e] = incomeTax(input.cashWages[e], input.jobs[e], data.incomeTax, data.stateName, data.statePayroll);
   }
+  // The method is per worker if any round has jobs and wages to tax per
+  // worker. A round with wages but no jobs (observed zero direct jobs with
+  // observed wages) falls back to the BEA ratio; its tax is divided between
+  // levels in the proportions of the per-worker rounds, so no tax is dropped
+  // from the level subtotals.
+  const methods = EFFECTS.map((e) => income[e].method);
+  const method: IncomeTax['method'] = methods.includes('per_worker') ? 'per_worker' : methods.includes('bea_ratio') ? 'bea_ratio' : 'none';
+  if (method === 'per_worker') {
+    const pw = EFFECTS.filter((e) => income[e].method === 'per_worker');
+    const fed = pw.reduce((t, e) => t + income[e].federal, 0);
+    const st = pw.reduce((t, e) => t + income[e].state, 0);
+    const loc = pw.reduce((t, e) => t + income[e].local, 0);
+    const all = fed + st + loc;
+    for (const e of EFFECTS) {
+      const x = income[e];
+      if (x.method !== 'bea_ratio' || !(all > 0)) continue;
+      const state = x.total * (st / all);
+      const local = x.total * (loc / all);
+      income[e] = { ...x, federal: x.total * (fed / all), state, local, stateLocal: state + local };
+    }
+  }
   const pick = <T, K extends keyof T>(o: Record<Effect, T>, k: K) =>
     Object.fromEntries(EFFECTS.map((e) => [e, o[e][k] as number])) as Record<Effect, number>;
   lines.push(line('payroll_federal', 'Federal payroll taxes (employer and employee FICA, FUTA)', 'federal', pick(payroll, 'federal')));
   lines.push(line('payroll_state', 'State payroll taxes (UI, SDI, PFML)', 'state_local', pick(payroll, 'state')));
-  if (income.direct.method === 'bea_ratio') {
+  if (method === 'bea_ratio') {
     lines.push(line('income_combined', 'Household income taxes (BEA ratio)', 'all', pick(income, 'total'),
       'Federal, state and local taxes together: the BEA ratio of personal current taxes to wages'));
   } else {
@@ -122,7 +143,7 @@ export function buildFiscal(input: FiscalInput, data: FiscalData): Fiscal {
       federal: sumLines(kept.filter((l) => l.level === 'federal')),
       stateLocal: sumLines(kept.filter((l) => l.level === 'state_local')),
     },
-    incomeTaxMethod: income.direct.method,
+    incomeTaxMethod: method,
     basis: {
       effects: Object.fromEntries(EFFECTS.map((e) => [e, {
         cashWages: input.cashWages[e], jobs: input.jobs[e], payroll: payroll[e], income: income[e],

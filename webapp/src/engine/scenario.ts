@@ -352,6 +352,9 @@ export function computeScenario(a: Analysis, model: RegionalModel, options: Scen
   // Revenue that the national direct-jobs rate applies to, when it is not the
   // gaming stream's own revenue (see below).
   let gamingJobsRevenue: number | null = null;
+  // Whether complimentaries moved out of the gaming stream; if they took all of
+  // GGR, the stream has no output but can still carry direct jobs or observed values.
+  let compsMoved = false;
   if (a.inputMode === 'total') {
     // Only a whole-property observation replaces the whole property's direct
     // values; departmental values entered in department mode do not.
@@ -367,6 +370,7 @@ export function computeScenario(a: Analysis, model: RegionalModel, options: Scen
   } else {
     // Optional complimentaries: out of the gaming stream, into the departments that provide them.
     const comps = compsApplied(a);
+    compsMoved = comps != null;
     const moved = (d: Department): number =>
       !comps ? 0 : d === 'gaming' ? -comps.total : comps.byDepartment[d as CompDepartment];
     for (const d of DEPARTMENTS) {
@@ -382,10 +386,11 @@ export function computeScenario(a: Analysis, model: RegionalModel, options: Scen
 
   const streams: Stream[] = [];
   for (const p of plan) {
-    // A stand-alone gaming stream whose GGR is all complimentaries keeps its
-    // direct jobs, which the national rate puts on all of GGR.
-    const jobsOnly = p.key === 'gaming' && gamingJobsRevenue != null && gamingJobsRevenue > 0;
-    if (!(p.revenue > 0) && !jobsOnly) continue;
+    // A gaming stream whose GGR is all complimentaries may still carry direct
+    // jobs (the national rate on all of a stand-alone casino's GGR) or
+    // observed values; streamImpact keeps it only if it does.
+    const keepWithoutOutput = p.key === 'gaming' && compsMoved;
+    if (!(p.revenue > 0) && !keepWithoutOutput) continue;
     const impact = streamImpact(activityResponse(model, p.activity, options.induced), p.revenue, {
       deflator,
       knownJobs: p.known.jobs,
@@ -398,6 +403,7 @@ export function computeScenario(a: Analysis, model: RegionalModel, options: Scen
       directFtePerJob: directFtePerJob(model, p.activity),
       directJobsPerMillion: useRate ? directJobsRate(taxRate, a.propertyType, tribal ? 'tribal' : 'commercial', a.inputMode, p.key) : null,
       directJobsRevenue: p.key === 'gaming' ? gamingJobsRevenue : null,
+      keepWithoutOutput,
     });
     if (impact) streams.push({ key: p.key, label: p.label, activity: p.activity, revenue: p.revenue, impact });
   }

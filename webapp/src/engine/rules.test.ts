@@ -805,6 +805,31 @@ describe('corrections of December 2026', () => {
     expect(coef.streams.map((s) => s.key)).not.toContain('gaming');
   });
 
+  test('any property type at the comps limit keeps observed gaming values, and only those', async () => {
+    const model = await loadModel('PA');
+    for (const propertyType of ['721120', '713290', '722410'] as const) {
+      const a: Analysis = {
+        ...defaultAnalysis(), state: 'Pennsylvania', propertyType,
+        revenue: { gaming: 300, food: 20, lodging: null, other: null, total: null }, comps: { food: 300, lodging: null, other: null },
+      };
+      expect(computeScenario(a, model)!.streams.map((s) => s.key)).not.toContain('gaming');
+      const r = computeScenario({ ...a, known: { ...a.known, gaming: { jobs: 500, wages: 20 } } }, model)!;
+      const g = r.streams.find((s) => s.key === 'gaming')!.impact;
+      expect(g.jobs.direct).toBe(500);
+      expect(g.cashWages.direct).toBe(20);
+      expect(g.compensation.induced).toBeGreaterThan(0);
+    }
+    // A zero-output stream with no direct jobs gets no jobs range.
+    const w = computeScenario({
+      ...defaultAnalysis(), state: 'Pennsylvania', propertyType: '713210',
+      revenue: { gaming: 300, food: 20, lodging: null, other: null, total: null }, comps: { food: 300, lodging: null, other: null },
+      known: { ...defaultAnalysis().known, gaming: { jobs: null, wages: 20 } },
+    }, model, { directJobs: 'coefficient' })!;
+    const gw = w.streams.find((s) => s.key === 'gaming')!.impact;
+    expect(gw.jobs.direct).toBe(0);
+    expect(gw.jobsRange).toBeNull();
+  });
+
   test('income tax is kept when the per-worker rounds owe none', () => {
     const data = fiscalDataFor('Nevada');
     const z = { direct: 0, indirect: 0, induced: 0, total: 0 };

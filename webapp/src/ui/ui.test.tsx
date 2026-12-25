@@ -112,6 +112,12 @@ describe('edge cases of December 2026', () => {
     expect(r.streams[0].revenue).toBe(0);
     const html = renderToStaticMarkup(<ResultsView r={r} model={model} />);
     expect(html).toContain('no output, because the complimentaries equal or exceed GGR');
+    expect(html).toContain('the national rate on all of GGR');
+    // No national rate (tribal) with observed wages: direct jobs are zero, not the rate.
+    const tribal = computeScenario({ ...a, ownership: 'tribal', known: { ...a.known, gaming: { jobs: null, wages: 20 } } }, model)!;
+    const t = renderToStaticMarkup(<ResultsView r={tribal} model={model} />);
+    expect(t).toContain('zero, because the stream has no output and no national rate applies');
+    expect(t).not.toContain('the national rate on all of GGR');
   });
 
   test('construction alone renders the construction card only', async () => {

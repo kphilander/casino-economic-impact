@@ -82,7 +82,9 @@ function StreamTrace({ r, s }: { r: ScenarioResult; s: Stream }) {
     return (
       <p className="table-title">
         {s.label}: no output, because the complimentaries equal or exceed GGR. Direct jobs are{' '}
-        {imp.sources.jobs === 'user' ? 'observed' : <>the national rate on all of GGR ({money(b.directJobsRevenue)} × {coef(b.deflator, 4)} × {coef(b.directJobsPerMillion ?? 0, 2)} per $1M)</>}:{' '}
+        {imp.sources.jobs === 'user' ? 'observed'
+          : imp.sources.jobs === 'rate' ? <>the national rate on all of GGR ({money(b.directJobsRevenue)} × {coef(b.deflator, 4)} × {coef(b.directJobsPerMillion ?? 0, 2)} per $1M)</>
+            : 'zero, because the stream has no output and no national rate applies'}:{' '}
         {jobs(imp.jobs.direct)}. Direct labor income is {imp.sources.compensation === 'user' ? 'observed' : 'zero'}: {money(imp.compensation.direct)}.
         {' '}Induced effects follow that labor income: {jobs(imp.jobs.induced)} jobs and {money(imp.gdp.induced)} of GDP.
       </p>
@@ -386,7 +388,7 @@ export function FiscalExplain({ r }: { r: ScenarioResult }) {
 export function IndustriesExplain({ r, model, top }: { r: ScenarioResult; model: RegionalModel; top: number[] }) {
   const out = r.totals.rippleOutputByIndustry;
   const jobsBy = r.totals.rippleJobsByIndustry;
-  const profiled = r.streams.some((s) => s.activity === 'gambling' || s.activity === 'online');
+  const profiled = r.streams.some((s) => (s.activity === 'gambling' || s.activity === 'online') && s.revenue > 0);
   return (
     <Explain>
       <p>

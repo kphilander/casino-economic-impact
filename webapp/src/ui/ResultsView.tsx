@@ -228,7 +228,7 @@ function Industries({ r, model }: { r: ScenarioResult; model: RegionalModel }) {
     .sort((x, y) => y.jobsN - x.jobsN)
     .slice(0, 10);
   const max = top[0].jobsN;
-  const profiled = r.streams.some((s) => s.activity === 'gambling' || s.activity === 'online');
+  const profiled = r.streams.some((s) => (s.activity === 'gambling' || s.activity === 'online') && s.revenue > 0);
   return (
     <section className="card">
       <h3>Supplier and induced jobs by industry</h3>

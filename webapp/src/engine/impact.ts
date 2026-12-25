@@ -77,6 +77,12 @@ export interface StreamOptions {
    * receipts, which behave like gross win.
    */
   directJobsRevenue?: number | null;
+  /**
+   * Keep the stream when revenue is zero if it still carries direct jobs of
+   * the national rate (on a separate revenue base) or observed values: a
+   * gaming stream whose GGR is all complimentaries.
+   */
+  keepWithoutOutput?: boolean;
 }
 
 /** An entered observation: zero counts (no in-state staff), null or a negative value does not. */
@@ -86,12 +92,11 @@ export function streamImpact(response: Response, revenue: number, o: StreamOptio
   const userJobs = observed(o.knownJobs);
   const jobsRate = !userJobs && o.directJobsPerMillion != null && o.directJobsPerMillion > 0 ? o.directJobsPerMillion : null;
   const rateRevenue = jobsRate != null && o.directJobsRevenue != null && o.directJobsRevenue > 0 ? o.directJobsRevenue : revenue;
-  // A stream with no output of its own is kept when its direct jobs have a
-  // separate revenue base (all of a stand-alone casino's GGR when it is all
-  // complimentaries) and it carries something: the rate's direct jobs or
-  // observed values. A tribal casino, which has no rate, keeps only observed values.
-  const carries = jobsRate != null || userJobs || observed(o.knownWages);
-  if (!(revenue > 0) && !(revenue === 0 && o.directJobsRevenue != null && o.directJobsRevenue > 0 && carries)) return null;
+  // A stream with no output of its own is kept only if it carries something:
+  // the national rate's direct jobs on a separate revenue base (all of a
+  // stand-alone casino's GGR), or observed jobs or wages.
+  const carries = (jobsRate != null && rateRevenue > 0) || userJobs || observed(o.knownWages);
+  if (!(revenue > 0) && !(revenue === 0 && o.keepWithoutOutput && carries)) return null;
   const t = Object.fromEntries(METRICS.map((m) => [m, Object.fromEntries(
     EFFECTS.map((e) => [e, response[m][e].reduce((s, v) => s + v, 0)]),
   ) as Record<Effect, number>])) as Record<Metric, Record<Effect, number>>;
@@ -134,7 +139,7 @@ export function streamImpact(response: Response, revenue: number, o: StreamOptio
   const jobsIndirect = jobsDollars * t.jobs.indirect;
   const jobsInduced = inducedRevenue * o.deflator * t.jobs.induced;
   const ripple = jobsIndirect + jobsInduced;
-  const jobsRange: JobsRange | null = o.jobsRange && !userJobs ? {
+  const jobsRange: JobsRange | null = o.jobsRange && !userJobs && jobsDirect > 0 ? {
     direct: [jobsDirect * o.jobsRange.p05, jobsDirect * o.jobsRange.p95],
     total: [jobsDirect * o.jobsRange.p05 + ripple, jobsDirect * o.jobsRange.p95 + ripple],
   } : null;

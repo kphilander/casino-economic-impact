@@ -116,7 +116,7 @@ export function buildFiscal(input: FiscalInput, data: FiscalData): Fiscal {
   const loc = pw.reduce((t, e) => t + income[e].local, 0);
   const all = fed + st + loc;
   const method: IncomeTax['method'] = pw.length && (!methods.includes('bea_ratio') || all > 0) ? 'per_worker'
-    : methods.includes('bea_ratio') ? 'bea_ratio' : pw.length ? 'per_worker' : 'none';
+    : methods.includes('bea_ratio') ? 'bea_ratio' : 'none';
   if (method === 'per_worker') {
     for (const e of EFFECTS) {
       const x = income[e];

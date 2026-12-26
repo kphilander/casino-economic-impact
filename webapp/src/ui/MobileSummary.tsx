@@ -21,12 +21,13 @@ export function MobileSummary({ result, target, onShow }: {
     io.observe(el);
     return () => io.disconnect();
   }, [target]);
-  if (!result || resultsInView || result.streams.length === 0) return null;
-  const t = result.totals;
+  if (!result || resultsInView) return null;
+  const build = !result.streams.length && !result.gamingTax ? result.construction : null;
+  const t = build?.impact ?? result.totals;
   return (
     <div className="mobile-summary" role="region" aria-label="Summary of results">
       <span className="ms-values">
-        <strong>{jobs(t.jobs.total)}</strong> jobs · <strong>{money(t.gdp.total)}</strong> GDP · <strong>{money(result.fiscal.totals.all.total)}</strong> taxes
+        <strong>{jobs(t.jobs.total)}</strong> {build ? 'job-years' : 'jobs'} · <strong>{money(t.gdp.total)}</strong> GDP · <strong>{money((build?.fiscal ?? result.fiscal).totals.all.total)}</strong> taxes
       </span>
       <button type="button" className="btn primary" onClick={() => {
         onShow();

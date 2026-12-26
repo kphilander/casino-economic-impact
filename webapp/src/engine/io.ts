@@ -157,7 +157,13 @@ export function buildModel(t: StateTables, national: NationalTables, spending?: 
   const share = legacy ? null : spending ?? t.householdSpending.share;
   let totalCompensation = 0;
   for (let j = 0; j < n; j++) totalCompensation += Number.isFinite(t.compensation[j]) ? t.compensation[j] : 0;
-  const pcePerComp = t.pce.map((p) => finite(legacy ? p / totalCompensation : (share! * p) / t.pceAll));
+  // Other is an external accounting adjustment, not demand for federal output.
+  // Preserve net local spending and leakage, including domestic Used supply.
+  const other = national.commodities.indexOf('Other');
+  const net = t.pce.reduce((sum, p) => sum + finite(p), 0);
+  const local = net - (t.pce[other] ?? 0);
+  const pcePerComp = t.pce.map((p, i) => legacy ? finite(p / totalCompensation)
+    : i === other ? 0 : finite(share! * p * net / (local * t.pceAll)));
   const householdColumn = timesColumn(D, pcePerComp);
   const householdRow = compensation;
   const Abar = matrix(n + 1, n + 1);

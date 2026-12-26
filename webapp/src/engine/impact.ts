@@ -70,12 +70,7 @@ export interface StreamOptions {
    * response (the national casino gaming rate), or null.
    */
   directJobsPerMillion?: number | null;
-  /**
-   * Revenue ($M) that directJobsPerMillion applies to, when it is not the
-   * stream's revenue. Used for a stand-alone casino with complimentaries: the
-   * stream's output is GGR less the comps, but the rate was estimated on total
-   * receipts, which behave like gross win.
-   */
+  /** Pre-transfer receipts for stand-alone casinos with partial employment observations. */
   directJobsRevenue?: number | null;
   /**
    * Keep the stream when revenue is zero if it still carries direct jobs of
@@ -91,7 +86,7 @@ const observed = (v: number | null | undefined): v is number => v != null && Num
 export function streamImpact(response: Response, revenue: number, o: StreamOptions): Impact | null {
   const userJobs = observed(o.knownJobs);
   const jobsRate = !userJobs && o.directJobsPerMillion != null && o.directJobsPerMillion > 0 ? o.directJobsPerMillion : null;
-  const rateRevenue = jobsRate != null && o.directJobsRevenue != null && o.directJobsRevenue > 0 ? o.directJobsRevenue : revenue;
+  const rateRevenue = jobsRate != null && o.directJobsRevenue != null && o.directJobsRevenue >= 0 ? o.directJobsRevenue : revenue;
   // A stream with no output of its own is kept only if it carries something:
   // the national rate's direct jobs on a separate revenue base (all of a
   // stand-alone casino's GGR), or observed jobs or wages.
@@ -184,7 +179,7 @@ export function streamImpact(response: Response, revenue: number, o: StreamOptio
 }
 
 /** Sum impacts metric by metric. Ranges add, using point values where a stream has none. */
-export function addImpacts(list: Impact[]): Omit<Impact, 'sources' | 'compensationAdjustment' | 'inducedScale' | 'basis'> {
+export function addImpacts(list: Impact[], industryCount = 0): Omit<Impact, 'sources' | 'compensationAdjustment' | 'inducedScale' | 'basis'> {
   const out = Object.fromEntries(IMPACT_METRICS.map((m) => [m, zeroEffects()])) as Record<ImpactMetric, Effects>;
   for (const imp of list) {
     for (const m of IMPACT_METRICS) for (const e of [...EFFECTS, 'total'] as const) out[m][e] += imp[m][e];
@@ -197,7 +192,7 @@ export function addImpacts(list: Impact[]): Omit<Impact, 'sources' | 'compensati
       total: [acc.total[0] + r.total[0], acc.total[1] + r.total[1]],
     };
   }, { direct: [0, 0], total: [0, 0] }) : null;
-  const n = list[0]?.rippleJobsByIndustry.length ?? 0;
+  const n = list[0]?.rippleJobsByIndustry.length ?? industryCount;
   const rippleJobsByIndustry = new Float64Array(n);
   const rippleOutputByIndustry = new Float64Array(n);
   for (const imp of list) {

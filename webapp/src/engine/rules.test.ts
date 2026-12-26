@@ -83,11 +83,11 @@ describe('gaming-tax payroll adjustment and jobs ranges', () => {
     const a: Analysis = { ...defaultAnalysis(), state: 'Pennsylvania', propertyType: '713210', revenue: { gaming: 200, food: null, lodging: null, other: null, total: null } };
     const r = computeScenario(a, model)!;
     const noTax = computeScenario({ ...a, state: 'Pennsylvania', gamingTax: { customRate: 0, slotSharePct: 70 } }, model)!;
-    const f = Math.exp(-PAYROLL_ADJUSTMENT.slope * r.gamingTax!.effectiveRate);
+    const f = Math.exp(-PAYROLL_ADJUSTMENT.slope * 0.4);
     expect(r.payrollAdjustment!.factor).toBeCloseTo(f, 12);
     expect(r.totals.compensation.direct).toBeCloseTo(noTax.totals.compensation.direct * f, 9);
     // Direct jobs fall with the rate through the national gaming rate, not through this factor.
-    expect(r.totals.jobs.direct).toBeCloseTo(noTax.totals.jobs.direct * Math.exp(-DIRECT_JOBS_RATE.slope * r.gamingTax!.effectiveRate), 9);
+    expect(r.totals.jobs.direct).toBeCloseTo(noTax.totals.jobs.direct * Math.exp(-DIRECT_JOBS_RATE.slope * 0.4), 9);
     expect(r.totals.gdp.direct).toBeCloseTo(noTax.totals.gdp.direct, 9);
     expect(r.totals.jobs.induced).toBeLessThan(noTax.totals.jobs.induced);
   });
@@ -112,7 +112,7 @@ describe('taxes', () => {
 
   test('verified 2026 schedules: add-ons, handle taxes and custom rates', () => {
     expect(tax('New Jersey', 100)).toBeCloseTo(9.25, 9);
-    expect(tax('Michigan', 100)).toBeCloseTo(20.25, 9);
+    expect(tax('Michigan', 100)).toBeCloseTo(23, 9);
     expect(tax('Indiana', 20)).toBeCloseTo(20 * 0.13, 9);
     expect(tax('Mississippi', 100)).toBeCloseTo(0.6 * 0.044 + 1.008 * 0.066 + 98.392 * 0.088 + 100 * 0.032, 9);
     expect(tax('Tennessee', 100, 'sports')).toBeCloseTo(100 * 0.0185 / 0.095, 9);
@@ -510,7 +510,7 @@ describe('optional complimentaries', () => {
     expect(r.gamingAccounts!.gamingTax).toBeCloseTo(plain.gamingTax!.amount, 12);
   });
 
-  test('with comps, the national jobs rate applies to GGR less comps at the tax rate on GGR', async () => {
+  test('with comps, the national jobs rate applies to GGR less comps at the fitted state rate', async () => {
     // Pennsylvania has a high gaming tax, so the tax base and the rate both matter.
     const model = await loadModel('PA');
     const comps = { food: 39.6, lodging: 59.9, other: 4.1 };
@@ -523,8 +523,8 @@ describe('optional complimentaries', () => {
     expect(r.gamingTax!.ggr).toBe(293.5);
     expect(r.gamingTax!.amount).toBeCloseTo(plain.gamingTax!.amount, 12);
     expect(r.gamingTax!.effectiveRate).toBeCloseTo(plain.gamingTax!.effectiveRate, 12);
-    // Direct gaming jobs = national rate at that tax rate x (GGR - comps) in 2023 dollars.
-    const per = DIRECT_JOBS_RATE.level * Math.exp(-DIRECT_JOBS_RATE.slope * r.gamingTax!.effectiveRate);
+    // Direct gaming jobs = national rate at the blended rate x (GGR - comps) in 2023 dollars.
+    const per = DIRECT_JOBS_RATE.level * Math.exp(-DIRECT_JOBS_RATE.slope * 0.4);
     const g = r.streams.find((s) => s.key === 'gaming')!;
     expect(g.revenue).toBeCloseTo(293.5 - total, 12);
     expect(g.impact.sources.jobs).toBe('rate');
@@ -533,8 +533,8 @@ describe('optional complimentaries', () => {
     expect(g.impact.jobs.direct / g0.jobs.direct).toBeCloseTo((293.5 - total) / 293.5, 12);
     // The rate summary reports the same rate, its source and the per-$1M value.
     expect(r.directJobsRate).toEqual({ ...plain.directJobsRate, perMillion: expect.any(Number) });
-    expect(r.directJobsRate!.rate).toBeCloseTo(r.gamingTax!.effectiveRate, 12);
-    expect(r.directJobsRate!.rateSource).toBe('computed');
+    expect(r.directJobsRate!.rate).toBeCloseTo(0.4, 12);
+    expect(r.directJobsRate!.rateSource).toBe('blended');
     expect(r.directJobsRate!.perMillion).toBeCloseTo(per, 12);
     // The departments that receive comps keep their own coefficients.
     for (const k of ['food', 'lodging', 'other'] as const) {
@@ -542,7 +542,7 @@ describe('optional complimentaries', () => {
     }
   });
 
-  test('stand-alone casino with comps: the jobs rate applies to all of GGR', async () => {
+  test('stand-alone jobs follow all receipts once, independent of comps', async () => {
     const model = await loadModel('PA');
     const casino = (): Analysis => ({
       ...defaultAnalysis(), state: 'Pennsylvania', propertyType: '713210', dollarYear: 2025,
@@ -556,13 +556,13 @@ describe('optional complimentaries', () => {
     // Output of the gaming stream is GGR less the comps; the tax is on GGR.
     expect(g.revenue).toBeCloseTo(200 - 15, 12);
     expect(r.gamingTax!.amount).toBeCloseTo(plain.gamingTax!.amount, 12);
-    // Direct gaming jobs and FTEs do not change: rate x all of GGR in 2023 dollars.
-    const per = DIRECT_JOBS_RATE.level * Math.exp(-DIRECT_JOBS_RATE.slope * r.gamingTax!.effectiveRate);
+    // The allocation moves while property jobs stay fixed.
+    const per = DIRECT_JOBS_RATE.level * Math.exp(-DIRECT_JOBS_RATE.slope * 0.4);
     expect(g.impact.sources.jobs).toBe('rate');
-    expect(g.impact.basis.directJobsRevenue).toBe(200);
-    expect(g.impact.jobs.direct).toBeCloseTo(200 * r.deflator * per, 9);
-    expect(g.impact.jobs.direct).toBeCloseTo(g0.impact.jobs.direct, 9);
-    expect(g.impact.fte.direct).toBeCloseTo(g0.impact.fte.direct, 9);
+    expect(g.impact.basis.directJobsRevenue).toBe(185);
+    expect(g.impact.jobs.direct).toBeCloseTo(185 * r.deflator * per, 9);
+    expect(r.totals.jobs.direct).toBeCloseTo(plain.totals.jobs.direct, 9);
+    expect(g.impact.fte.direct / g0.impact.fte.direct).toBeCloseTo(185 / 200, 9);
     // Everything else in the gaming stream follows the smaller output.
     expect(g.impact.output.direct).toBeCloseTo(185, 12);
     expect(g.impact.jobs.indirect / g0.impact.jobs.indirect).toBeCloseTo(185 / 200, 12);
@@ -611,7 +611,7 @@ describe('national gaming rate for direct jobs', () => {
     const { level, slope } = DIRECT_JOBS_RATE;
     expect(directJobsRate(0, '713210', 'commercial', 'department', 'gaming')).toBeCloseTo(level, 12);
     expect(directJobsRate(0.4, '721120', 'commercial', 'department', 'gaming')).toBeCloseTo(level * Math.exp(-slope * 0.4), 12);
-    expect(directJobsRate(0.4, '721120', 'commercial', 'total', 'total')).toBeCloseTo(level * Math.exp(-slope * 0.4), 12);
+    expect(directJobsRate(0.4, '721120', 'commercial', 'total', 'total')).toBeCloseTo(DIRECT_JOBS_RATE.hotelTotalLevel * Math.exp(-slope * 0.4), 12);
     expect(directJobsRate(-1, '713210', 'commercial', 'total', 'total')).toBeCloseTo(level, 12);
     expect(directJobsRate(0.4, '721120', 'commercial', 'department', 'lodging')).toBeNull();
     expect(directJobsRate(0.4, '713290', 'commercial', 'department', 'gaming')).toBeNull();
@@ -626,7 +626,7 @@ describe('national gaming rate for direct jobs', () => {
     const old = computeScenario(pa(), model, { directJobs: 'coefficient' })!;
     const g = r.streams.find((s) => s.key === 'gaming')!.impact;
     const g0 = old.streams.find((s) => s.key === 'gaming')!.impact;
-    const per = DIRECT_JOBS_RATE.level * Math.exp(-DIRECT_JOBS_RATE.slope * r.gamingTax!.effectiveRate);
+    const per = DIRECT_JOBS_RATE.level * Math.exp(-DIRECT_JOBS_RATE.slope * 0.4);
     expect(g.sources.jobs).toBe('rate');
     expect(g.jobs.direct).toBeCloseTo(200 * r.deflator * per, 9);
     expect(g.fte.direct / g.jobs.direct).toBeCloseTo(g0.fte.direct / g0.jobs.direct, 12);
@@ -636,8 +636,8 @@ describe('national gaming rate for direct jobs', () => {
     expect(g.jobs.indirect).toBe(g0.jobs.indirect);
     expect(g.jobs.induced).toBe(g0.jobs.induced);
     const food = (x: typeof r) => x.streams.find((s) => s.key === 'food')!.impact;
-    expect(food(r).jobs).toEqual(food(old).jobs);
-    expect(food(r).sources.jobs).toBe('model');
+    expect(food(r).jobs.indirect).toEqual(food(old).jobs.indirect);
+    expect(food(r).sources.jobs).toBe('rate');
     expect(old.directJobsRate).toBeNull();
   });
 
@@ -646,7 +646,7 @@ describe('national gaming rate for direct jobs', () => {
     const known = computeScenario(pa({ known: { ...defaultAnalysis().known, gaming: { jobs: 700, wages: null } } }), model)!;
     expect(known.streams[0].impact.jobs.direct).toBe(700);
     expect(known.streams[0].impact.sources.jobs).toBe('user');
-    expect(known.directJobsRate).toBeNull();
+    expect(known.streams[1].impact.sources.jobs).toBe('rate');
     for (const over of [{ propertyType: '713290' }, { ownership: 'tribal' }] as Partial<Analysis>[]) {
       const r = computeScenario(pa(over), model)!;
       const old = computeScenario(pa(over), model, { directJobs: 'coefficient' })!;
@@ -740,10 +740,8 @@ describe('corrections of December 2026', () => {
     const below = at(299.999), atLimit = at(300), above = at(400);
     expect(atLimit.totals.jobs.direct).toBeCloseTo(below.totals.jobs.direct, 1);
     expect(above.totals.jobs.direct).toBeCloseTo(atLimit.totals.jobs.direct, 9);
-    const g = atLimit.streams.find((s) => s.key === 'gaming')!;
-    expect(g.revenue).toBe(0);
-    expect(g.impact.sources.jobs).toBe('rate');
-    expect(g.impact.output.total).toBe(0);
+    expect(atLimit.streams.some(s => s.key === 'gaming')).toBe(false);
+    expect(atLimit.totals.jobs.direct).toBeCloseTo(944.8552, 3);
     expect(atLimit.gamingAccounts).toBeNull();
     expect(atLimit.gamingTax!.amount).toBeCloseTo(below.gamingTax!.amount, 12);
   });
@@ -778,6 +776,10 @@ describe('corrections of December 2026', () => {
     }, model)!;
     const g = (r: ReturnType<typeof at>) => r.streams.find((s) => s.key === 'gaming')!.impact;
     expect(g(at(300, { jobs: 500, wages: null })).jobs.direct).toBe(500);
+    for (const jobs of [0, 500]) {
+      const known = { jobs, wages: null };
+      expect(at(300, known).totals.jobs.direct).toBeCloseTo(at(0, known).totals.jobs.direct, 9);
+    }
     // Observed wages at zero output still drive induced effects through household income.
     const w = g(at(300, { jobs: null, wages: 20 }));
     const wBelow = g(at(299.999, { jobs: null, wages: 20 }));
@@ -786,7 +788,7 @@ describe('corrections of December 2026', () => {
     expect(w.jobs.induced).toBeCloseTo(wBelow.jobs.induced, 2);
     // No gaming-tax adjustment of labor income that the stream does not have.
     const r = at(300, { jobs: null, wages: null });
-    expect(g(r).compensationAdjustment).toBeNull();
+    expect(r.streams.some(s => s.key === 'gaming')).toBe(false);
     expect(r.payrollAdjustment).toBeNull();
   });
 

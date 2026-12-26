@@ -20,6 +20,7 @@ export interface GamingTaxSchedule {
   handleRate?: number;
   assumedHold?: number;
   additionalRate?: number;
+  minimumAddOn?: number;
   description?: string;
 }
 
@@ -42,7 +43,7 @@ export type GamingVertical = 'land' | 'igaming' | 'sports';
 /** A schedule reduced to what the calculation needs. */
 export type TaxRule =
   | { kind: 'custom'; rate: number }
-  | { kind: 'flat'; rate: number; addOn: number; source: 'flat' | 'handle' | 'effective'; handleRate?: number; hold?: number }
+  | { kind: 'flat'; rate: number; addOn: number; minimumAddOn?: number; source: 'flat' | 'handle' | 'effective'; handleRate?: number; hold?: number }
   | { kind: 'tiered'; tiers: Tier[]; addOn: number }
   | { kind: 'splitTiered'; slotTiers: Tier[]; tableTiers: Tier[]; slotShare: number; addOn: number }
   | { kind: 'splitFlat'; slotsRate: number; tableRate: number; slotShare: number; addOn: number }
@@ -79,7 +80,7 @@ export function taxRule(s: GamingTaxSchedule | undefined, customRate: number | n
   if ((s.rateStructure === 'split_game_type' || s.slotTableSplit) && s.slotsRate != null && s.tableRate != null) {
     return { kind: 'splitFlat', slotsRate: s.slotsRate, tableRate: s.tableRate, slotShare, addOn };
   }
-  if (s.flatRate != null) return { kind: 'flat', rate: s.flatRate, addOn, source: 'flat' };
+  if (s.flatRate != null) return { kind: 'flat', rate: s.flatRate, addOn, minimumAddOn: s.minimumAddOn, source: 'flat' };
   if (s.handleRate != null && s.assumedHold) {
     return { kind: 'flat', rate: s.handleRate / s.assumedHold, addOn, source: 'handle', handleRate: s.handleRate, hold: s.assumedHold };
   }
@@ -89,7 +90,7 @@ export function taxRule(s: GamingTaxSchedule | undefined, customRate: number | n
 
 /** One band or component of a gaming tax computation ($M). */
 export interface TaxStep {
-  part: 'all' | 'slots' | 'tables' | 'addOn';
+  part: 'wagers' | 'all' | 'slots' | 'tables' | 'addOn';
   /** Band limits on the part's revenue; to = null for the top band. */
   from: number;
   to: number | null;
@@ -118,6 +119,8 @@ export function gamingTaxSteps(ggr: number, rule: TaxRule): TaxStep[] {
   if (!(ggr > 0) || rule.kind === 'none') return [];
   const flat = (part: TaxStep['part'], base: number, rate: number): TaxStep => ({ part, from: 0, to: null, base, rate, tax: base * rate });
   const addOn = rule.kind !== 'custom' && rule.addOn ? [flat('addOn', ggr, rule.addOn)] : [];
+  if (rule.kind === 'flat' && rule.minimumAddOn && rule.minimumAddOn > ggr * rule.addOn)
+    addOn.splice(0, addOn.length, flat('addOn', ggr, rule.minimumAddOn / ggr));
   switch (rule.kind) {
     case 'custom': return [flat('all', ggr, rule.rate)];
     case 'flat': return [flat('all', ggr, rule.rate), ...addOn];
@@ -193,15 +196,16 @@ export function payrollTax(wages: number, jobs: number, st: StatePayroll | undef
   const sdi = st.sdi_employer_rate && st.sdi_employer_rate > 0 ? dollars * st.sdi_employer_rate : 0;
   const pfml = st.pfml_employer_rate && st.pfml_employer_rate > 0 ? dollars * st.pfml_employer_rate : 0;
   // The employee halves of Social Security and Medicare have the same rates and cap.
-  const employee = (ss + medicare) / 1e6;
+  const additional = Math.max(0, avg - 200_000) * jobs * 0.009;
+  const employee = (ss + medicare + additional) / 1e6;
   const employer = (ss + medicare + futa + suta + sdi + pfml) / 1e6;
-  const federal = (2 * (ss + medicare) + futa) / 1e6;
+  const federal = (2 * (ss + medicare) + additional + futa) / 1e6;
   const state = (suta + sdi + pfml) / 1e6;
   return {
     federal, state, total: federal + state, avgWage: avg, employer, employee,
     parts: {
       socialSecurity: ss / 1e6, medicare: medicare / 1e6, futa: futa / 1e6, suta: suta / 1e6, sdi: sdi / 1e6, pfml: pfml / 1e6,
-      employeeSocialSecurity: ss / 1e6, employeeMedicare: medicare / 1e6,
+      employeeSocialSecurity: ss / 1e6, employeeMedicare: (medicare + additional) / 1e6,
     },
   };
 }

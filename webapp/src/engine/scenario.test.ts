@@ -9,7 +9,7 @@
  * increments in the old data are differences of 4-decimal multipliers, which
  * carry up to 1e-4 of error per dollar of revenue.
  */
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import legacy from './__fixtures__/legacy-scenarios.json';
 import legacySatellite from './__fixtures__/legacy-satellite.json';
 import { NATIONAL, stateByName } from './data';
@@ -37,6 +37,24 @@ function withoutFte(x: unknown): unknown {
   }
   return x;
 }
+
+// Reproduce the frozen fixture's pooled payroll, historical labor inputs
+// and tax schedule here only. Current policy has separate regression tests.
+vi.mock('./fiscal', async importOriginal => {
+  const api = await importOriginal<typeof import('./fiscal')>();
+  return { ...api, buildFiscal: (input: import('./fiscal').FiscalInput, data: import('./fiscal').FiscalData) =>
+    api.buildFiscal({ ...input, directGroups: undefined }, data) };
+});
+vi.mock('../data/directJobsRate.json', async importOriginal => {
+  const data = await importOriginal<{default: typeof import('../data/directJobsRate.json')}>();
+  return { default: { ...data.default, propertyTypes: [] } };
+});
+vi.mock('../data/gamingTaxRates.json', async importOriginal => {
+  const data = await importOriginal<{default: typeof import('../data/gamingTaxRates.json')}>();
+  const historical = structuredClone(data.default);
+  historical.rates.Michigan.minimumAddOn = 0;
+  return { default: historical };
+});
 
 const REL = 3e-4;
 /** Absolute tolerance per $M of revenue in the analysis. */

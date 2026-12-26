@@ -22,7 +22,7 @@ import {
   type FederalPayroll, type GamingVertical, type IncomeTaxTables, type StateGamingTax,
   type StatePayroll, type TaxRule, type TaxStep,
 } from './tax';
-import { deflator as deflatorFor, LATEST_CPI_YEAR } from './prices';
+import { CPI, deflator as deflatorFor, LATEST_CPI_YEAR } from './prices';
 
 // ------------------------------------------------------------ inputs
 
@@ -71,6 +71,9 @@ export interface Analysis {
    * mode, and for the whole property ('total') in total mode.
    */
   known: Record<Department | 'total', KnownData>;
+  onlineLocalPct?: number | null;
+  sportsHandle?: number | null;
+  mobileWagersM?: number | null;
   gamingTax: { customRate: number | null; slotSharePct: number };
   /**
    * Optional: retail value ($M) of complimentaries by receiving department,
@@ -123,7 +126,7 @@ export const PAYROLL_ADJUSTMENT = payrollAdjustmentData as unknown as {
   leaveOneOutMAE: { before: number; after: number };
 };
 export const DIRECT_JOBS_RATE = directJobsRateData as unknown as {
-  level: number; slope: number; slopeSE: number; n: number; states: number;
+  level: number; hotelTotalLevel: number; slope: number; slopeSE: number; n: number; states: number;
   leaveOneStateOutMAE: { stateCoefficient: number; nationalRate: number };
   propertyTypes: string[];
   ranges: Record<string, RangeEntry>;
@@ -148,7 +151,7 @@ type StreamKey = Department | 'total';
  * Multiplier on direct compensation of a land-based gaming stream for the
  * gaming tax carried in its revenue: exp(-slope x rate). The slope comes from
  * the model's payroll share of casino revenue against the 2022 Economic
- * Census (payrollAdjustment.json); the model is unbiased at a zero rate.
+ * Census (payrollAdjustment.json); the operational intercept is set to zero.
  */
 export function payrollFactor(rate: number, online: boolean, inputMode: Analysis['inputMode'], stream: StreamKey): number {
   if (!(rate > 0) || online) return 1;
@@ -168,8 +171,9 @@ const isGamingStream = (inputMode: Analysis['inputMode'], stream: StreamKey): bo
  * the coefficient.
  */
 export function directJobsRate(rate: number, pt: PropertyType, ownership: Analysis['ownership'], inputMode: Analysis['inputMode'], stream: StreamKey): number | null {
-  if (ownership === 'tribal' || !DIRECT_JOBS_RATE.propertyTypes.includes(pt) || !isGamingStream(inputMode, stream)) return null;
-  return DIRECT_JOBS_RATE.level * Math.exp(-DIRECT_JOBS_RATE.slope * Math.max(0, rate || 0));
+  if (ownership === 'tribal' || !DIRECT_JOBS_RATE.propertyTypes.includes(pt) || (pt !== '713210' && !isGamingStream(inputMode, stream))) return null;
+  const level = pt === '721120' && inputMode === 'total' ? DIRECT_JOBS_RATE.hotelTotalLevel : DIRECT_JOBS_RATE.level;
+  return level * Math.exp(-DIRECT_JOBS_RATE.slope * Math.max(0, rate || 0));
 }
 
 /**
@@ -181,9 +185,9 @@ export function directJobsRate(rate: number, pt: PropertyType, ownership: Analys
  * departments.
  */
 export function jobsRangeFor(pt: PropertyType, ownership: Analysis['ownership'], inputMode: Analysis['inputMode'], stream: StreamKey): { p05: number; p95: number } | null {
-  if (ownership === 'tribal' || isOnline(pt)) return null;
+  if (ownership === 'tribal' || isOnline(pt) || pt === '722410') return null;
   if (DIRECT_JOBS_RATE.propertyTypes.includes(pt)) {
-    if (inputMode === 'total' && stream === 'total') return DIRECT_JOBS_RATE.ranges[pt] ?? null;
+    if (pt === '713210' || (inputMode === 'total' && stream === 'total')) return DIRECT_JOBS_RATE.ranges[pt] ?? null;
     return stream === 'gaming' ? DIRECT_JOBS_RATE.ranges.gamingDepartment : null;
   }
   return coefficientRangeFor(pt, ownership, inputMode, stream);
@@ -191,7 +195,7 @@ export function jobsRangeFor(pt: PropertyType, ownership: Analysis['ownership'],
 
 /** Predictive range of direct jobs from the state gambling coefficient (jobsRange.json). */
 export function coefficientRangeFor(pt: PropertyType, ownership: Analysis['ownership'], inputMode: Analysis['inputMode'], stream: StreamKey): { p05: number; p95: number } | null {
-  if (ownership === 'tribal' || isOnline(pt)) return null;
+  if (ownership === 'tribal' || isOnline(pt) || pt === '722410') return null;
   const types = JOBS_RANGES.propertyTypes;
   if (inputMode === 'total' && stream === 'total') return types[pt] ?? null;
   if (stream === 'gaming') return types[pt === '713290' ? '713290' : JOBS_RANGES.gamingDepartmentProxy] ?? null;
@@ -322,11 +326,19 @@ export interface ScenarioOptions {
   induced?: InducedRule;
 }
 
+export function propertySchedule(state: StateGamingTax | undefined, pt: PropertyType) {
+  if (state?.abbrev === 'MA' && pt === '713290')
+    return { flatRate: 0.49, description: 'Category 2 slots pay 40% plus a 9% assessment. Use a custom rate for another license.' };
+  if (state?.abbrev === 'IL' && pt === '722410')
+    return { flatRate: 0.35, description: 'Illinois video gaming terminals pay 35% of net terminal income. Enter net terminal income as gaming revenue.' };
+  return verticalSchedule(state, vertical(pt));
+}
+
 export function computeScenario(a: Analysis, model: RegionalModel, options: ScenarioOptions = {}): ScenarioResult | null {
   const useRate = options.directJobs !== 'coefficient';
   const online = isOnline(a.propertyType);
   const tribal = a.ownership === 'tribal' && !online;
-  const dollarYear = a.dollarYear ?? LATEST_CPI_YEAR;
+  const dollarYear = a.dollarYear && CPI[a.dollarYear] ? a.dollarYear : LATEST_CPI_YEAR;
   const deflator = deflatorFor(dollarYear);
   const stateTax = GAMING_TAX.rates[a.state];
   const v = vertical(a.propertyType);
@@ -335,23 +347,31 @@ export function computeScenario(a: Analysis, model: RegionalModel, options: Scen
   // food and other revenue, so it is never taxed as GGR.
   const ggr = a.inputMode === 'total' ? (online ? positive(a.revenue.total) : 0) : positive(a.revenue.gaming);
   const custom = a.gamingTax.customRate;
+  const handle = v === 'sports' ? positive(a.sportsHandle) ||
+    (stateTax?.sportsBetting?.assumedHold ? ggr / stateTax.sportsBetting.assumedHold : 0) : 0;
   let gamingTax: GamingTaxResult | null = null;
   if ((tribal ? custom != null : hasGamingTax(stateTax, v) || custom != null) && ggr > 0) {
-    const rule = taxRule(verticalSchedule(stateTax, v), custom, a.gamingTax.slotSharePct);
+    const schedule = propertySchedule(stateTax, a.propertyType);
+    const rule = taxRule(schedule?.handleRate && handle > 0
+      ? { ...schedule, assumedHold: ggr / handle } : schedule, custom, a.gamingTax.slotSharePct);
     const steps = gamingTaxSteps(ggr, rule);
+    if (v === 'sports' && stateTax?.abbrev === 'IL' && custom == null && positive(a.mobileWagersM)) {
+      const count = positive(a.mobileWagersM);
+      for (const [from, base, rate] of [[0, Math.min(20, count), 0.25], [20, Math.max(0, count - 20), 0.50]]) {
+        if (base > 0) steps.push({ part: 'wagers', from, to: from ? null : 20, base, rate, tax: base * rate });
+      }
+    }
     const amount = steps.reduce((s, x) => s + x.tax, 0);
     gamingTax = { amount, effectiveRate: amount / ggr, ggr, rule, steps, tribal };
   }
-  const rateSource = gamingTax ? 'computed' : custom != null ? 'custom' : 'blended';
-  const taxRate = gamingTax ? gamingTax.effectiveRate
-    : custom != null ? custom
-      : !online && !tribal && stateTax?.hasCommercial ? stateTax.effectiveRate ?? 0 : 0;
+  // Fit uses one state covariate per year, not the marginal property tax schedule.
+  // Explicit overrides remain available for counterfactual tax scenarios.
+  const fitted = !tribal && DIRECT_JOBS_RATE.propertyTypes.includes(a.propertyType);
+  const rateSource = custom != null ? 'custom' : fitted || !gamingTax ? 'blended' : 'computed';
+  const taxRate = custom ?? (!fitted && gamingTax ? gamingTax.effectiveRate
+    : !online && !tribal && stateTax?.hasCommercial ? stateTax.effectiveRate ?? 0 : 0);
 
-  // Revenue streams.
   const plan: { key: StreamKey; label: string; activity: ActivityKey; revenue: number; known: KnownData }[] = [];
-  // Revenue that the national direct-jobs rate applies to, when it is not the
-  // gaming stream's own revenue (see below).
-  let gamingJobsRevenue: number | null = null;
   // Whether complimentaries moved out of the gaming stream; if they took all of
   // GGR, the stream has no output but can still carry direct jobs or observed values.
   let compsMoved = false;
@@ -376,25 +396,21 @@ export function computeScenario(a: Analysis, model: RegionalModel, options: Scen
     for (const d of DEPARTMENTS) {
       plan.push({ key: d, label: DEPARTMENT_LABELS[d], activity: DEPARTMENT_ACTIVITY[d], revenue: Math.max(0, positive(a.revenue[d]) + moved(d)), known: a.known[d] });
     }
-    // The rate for stand-alone casinos comes from Census total receipts, in
-    // which complimentaries cancel between departments, so it is a rate per
-    // dollar of gross win: it applies to all of GGR. The casino-hotel cells
-    // use Census gaming receipts, which are mostly net of complimentaries, so
-    // for casino hotels the rate stays on the gaming stream's output.
-    if (comps && a.propertyType === '713210') gamingJobsRevenue = positive(a.revenue.gaming);
   }
 
+  const local = online ? Math.max(0, Math.min(a.onlineLocalPct ?? 100, 100)) / 100 : 1;
+  // When some departments report jobs, keep the remaining estimated jobs
+  // on cash receipts so that internal transfers cannot add workers.
+  const mixed = useRate && a.propertyType === '713210' && !tribal && DEPARTMENTS.some(d => a.known[d].jobs != null);
   const streams: Stream[] = [];
   for (const p of plan) {
-    // A gaming stream whose GGR is all complimentaries may still carry direct
-    // jobs (the national rate on all of a stand-alone casino's GGR) or
-    // observed values; streamImpact keeps it only if it does.
+    // Preserve gaming observations even if comps exhaust GGR.
     const keepWithoutOutput = p.key === 'gaming' && compsMoved;
     if (!(p.revenue > 0) && !keepWithoutOutput) continue;
-    const impact = streamImpact(activityResponse(model, p.activity, options.induced), p.revenue, {
+    const impact = streamImpact(activityResponse(model, p.activity, options.induced), p.revenue * local, {
       deflator,
       knownJobs: p.known.jobs,
-      knownWages: p.known.wages,
+      knownWages: p.known.wages ?? (p.known.jobs === 0 ? 0 : null),
       // Own-sector wage share for direct effects (all-private for online
       // operators); all-private for supplier and induced effects.
       cashShare: { direct: WAGE_BASIS.sectors[ACTIVITIES[p.activity].sector] ?? WAGE_BASIS.private, ripple: WAGE_BASIS.private },
@@ -402,18 +418,18 @@ export function computeScenario(a: Analysis, model: RegionalModel, options: Scen
       jobsRange: (useRate ? jobsRangeFor : coefficientRangeFor)(a.propertyType, tribal ? 'tribal' : 'commercial', a.inputMode, p.key),
       directFtePerJob: directFtePerJob(model, p.activity),
       directJobsPerMillion: useRate ? directJobsRate(taxRate, a.propertyType, tribal ? 'tribal' : 'commercial', a.inputMode, p.key) : null,
-      directJobsRevenue: p.key === 'gaming' ? gamingJobsRevenue : null,
+      directJobsRevenue: mixed && p.key !== 'total' ? positive(a.revenue[p.key]) : null,
       keepWithoutOutput,
     });
-    if (impact) streams.push({ key: p.key, label: p.label, activity: p.activity, revenue: p.revenue, impact });
+    if (impact) streams.push({ key: p.key, label: p.label, activity: p.activity, revenue: impact.basis.revenue, impact });
   }
   const c = a.construction;
   const localSpend = positive(c.cost) * Math.min(100, Math.max(0, c.localShare ?? 100)) / 100;
   const hasConstruction = c.enabled && localSpend > 0;
   // Construction alone is a result; only an analysis with neither is empty.
-  if (streams.length === 0 && !hasConstruction) return null;
+  if (streams.length === 0 && !hasConstruction && !(online && ggr > 0)) return null;
 
-  const totals = addImpacts(streams.map((s) => s.impact)) as Totals;
+  const totals = addImpacts(streams.map((s) => s.impact), model.n) as Totals;
   const adjusted = streams.filter((s) => s.impact.compensationAdjustment);
   const payrollAdjustment = adjusted.length ? {
     rate: taxRate,
@@ -434,6 +450,8 @@ export function computeScenario(a: Analysis, model: RegionalModel, options: Scen
   const fiscalData = fiscalDataFor(a.state);
   const fiscal = buildFiscal({
     cashWages: totals.cashWages, jobs: totals.jobs, topi: totals.topi,
+    directGroups: streams.map(({ impact }) => ({ wages: impact.cashWages.direct, jobs: impact.jobs.direct })),
+    sportsHandle: ggr > 0 ? handle : 0,
     gamingTax, tribal,
     gamingStreamTopi: (gamingTax || tribal) && gamingStream ? gamingStream.impact.topi.direct : 0,
   }, fiscalData);

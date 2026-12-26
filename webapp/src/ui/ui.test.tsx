@@ -105,6 +105,7 @@ describe('edge cases of December 2026', () => {
     const model = await loadModel('PA');
     const a: Analysis = {
       ...defaultAnalysis(), state: 'Pennsylvania', propertyType: '713210',
+      known: { ...defaultAnalysis().known, gaming: { jobs: 500, wages: null } },
       revenue: { gaming: 300, food: 20, lodging: null, other: 5, total: null }, comps: { food: 300, lodging: null, other: null },
     };
     const r = computeScenario(a, model)!;
@@ -112,7 +113,7 @@ describe('edge cases of December 2026', () => {
     expect(r.streams[0].revenue).toBe(0);
     const html = renderToStaticMarkup(<ResultsView r={r} model={model} />);
     expect(html).toContain('no output, because the complimentaries equal or exceed GGR');
-    expect(html).toContain('the national rate on all of GGR');
+    expect(html).toContain('Direct jobs are observed');
     // No national rate (tribal) with observed wages: direct jobs are zero, not the rate.
     const tribal = computeScenario({ ...a, ownership: 'tribal', known: { ...a.known, gaming: { jobs: null, wages: 20 } } }, model)!;
     const t = renderToStaticMarkup(<ResultsView r={tribal} model={model} />);
@@ -131,4 +132,17 @@ describe('edge cases of December 2026', () => {
     expect(html).toContain('Construction phase (one time)');
     expect(html).not.toContain('Economic impact');
   });
+});
+
+test('zero local production and construction only have usable result views', async () => {
+  const model = await loadModel('NJ');
+  const a: Analysis = { ...defaultAnalysis(), state: 'New Jersey', propertyType:'ONLINE_CASINO', onlineLocalPct:0 };
+  const zero = computeScenario(a, model)!;
+  const markup = renderToStaticMarkup(<ResultsView r={zero} model={model}/>);
+  expect(markup).not.toMatch(/NaN|Infinity/);
+  expect(markup).toContain('No local production');
+  a.revenue.gaming = 0;
+  a.construction = {enabled:true, cost:100, localShare:60, years:2};
+  const build = computeScenario(a, model)!;
+  expect(renderToStaticMarkup(<ResultsView r={build} model={model}/>)).toContain('Job-years');
 });

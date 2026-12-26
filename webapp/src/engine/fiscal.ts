@@ -24,7 +24,7 @@ import {
 export type Level = 'federal' | 'state_local' | 'all';
 
 export interface FiscalLine extends Effects {
-  key: 'gaming' | 'topi' | 'payroll_federal' | 'payroll_state' | 'income_federal' | 'income_state_local' | 'income_combined';
+  key: 'wager_excise' | 'gaming' | 'topi' | 'payroll_federal' | 'payroll_state' | 'income_federal' | 'income_state_local' | 'income_combined';
   label: string;
   level: Level;
   note: string | null;
@@ -52,6 +52,8 @@ export interface FiscalData {
 }
 
 export interface FiscalInput {
+  sportsHandle?: number;
+  directGroups?: { wages: number; jobs: number }[];
   cashWages: Effects;
   jobs: Effects;
   topi: Effects;
@@ -96,11 +98,33 @@ export function buildFiscal(input: FiscalInput, data: FiscalData): Fiscal {
     'state_local', { direct: topiDirect, indirect: input.topi.indirect, induced: input.topi.induced },
     'I-O model values for sales, property, excise and license taxes. Most are state and local taxes.'));
 
+  if (input.sportsHandle && input.sportsHandle > 0)
+    lines.push(line('wager_excise', 'Federal wagering excise', 'federal',
+      { direct: input.sportsHandle * 0.0025 }, '0.25% of authorized handle'));
   const payroll = {} as Record<Effect, PayrollTax>;
   const income = {} as Record<Effect, IncomeTax>;
   for (const e of EFFECTS) {
     payroll[e] = payrollTax(input.cashWages[e], input.jobs[e], data.statePayroll, data.federalPayroll);
     income[e] = incomeTax(input.cashWages[e], input.jobs[e], data.incomeTax, data.stateName, data.statePayroll);
+  }
+  // Calculate caps and brackets before aggregation. Per-worker figures are
+  // weighted averages for display, never the tax base for another calculation.
+  if (input.directGroups && input.directGroups.length > 1 && input.jobs.direct > 0) {
+    const groups = input.directGroups.map(({ wages, jobs }) => ({
+      p: payrollTax(wages, jobs, data.statePayroll, data.federalPayroll),
+      i: incomeTax(wages, jobs, data.incomeTax, data.stateName, data.statePayroll),
+    }));
+    const sum = (f: (x: typeof groups[number]) => number) => groups.reduce((a, x) => a + f(x), 0);
+    const p = payroll.direct;
+    for (const k of ['federal','state','total','employer','employee'] as const)
+      p[k] = sum(x => x.p[k]);
+    for (const k of Object.keys(p.parts) as (keyof PayrollTax['parts'])[])
+      p.parts[k] = sum(x => x.p.parts[k]);
+    const i = income.direct;
+    for (const k of ['federal','state','local','stateLocal','total'] as const)
+      i[k] = sum(x => x.i[k]);
+    for (const k of ['federal','state','local'] as const)
+      i.perWorker[k] = i[k] * 1e6 / input.jobs.direct;
   }
   // The method is per worker if any round has jobs and wages to tax per
   // worker. A round with wages but no jobs (observed zero direct jobs with
@@ -109,21 +133,27 @@ export function buildFiscal(input: FiscalInput, data: FiscalData): Fiscal {
   // from the level subtotals.
   // If the per-worker rounds owe no income tax, there are no proportions, so
   // all rounds are reported on the BEA-ratio line instead.
-  const methods = EFFECTS.map((e) => income[e].method);
+  const fallback = EFFECTS.some(e => income[e].total - income[e].federal - income[e].stateLocal > 1e-12);
   const pw = EFFECTS.filter((e) => income[e].method === 'per_worker');
   const fed = pw.reduce((t, e) => t + income[e].federal, 0);
   const st = pw.reduce((t, e) => t + income[e].state, 0);
   const loc = pw.reduce((t, e) => t + income[e].local, 0);
   const all = fed + st + loc;
-  const method: IncomeTax['method'] = pw.length && (!methods.includes('bea_ratio') || all > 0) ? 'per_worker'
-    : methods.includes('bea_ratio') ? 'bea_ratio' : 'none';
+  const method: IncomeTax['method'] = pw.length && (!fallback || all > 0) ? 'per_worker'
+    : fallback ? 'bea_ratio' : 'none';
   if (method === 'per_worker') {
     for (const e of EFFECTS) {
       const x = income[e];
-      if (x.method !== 'bea_ratio') continue;
-      const state = x.total * (st / all);
-      const local = x.total * (loc / all);
-      income[e] = { ...x, federal: x.total * (fed / all), state, local, stateLocal: state + local };
+      const missing = x.total - x.federal - x.stateLocal;
+      if (missing <= 1e-12 || !all) continue;
+      const state = x.state + missing * (st / all);
+      const local = x.local + missing * (loc / all);
+      const federal = x.federal + missing * (fed / all);
+      const n = input.jobs[e];
+      const perWorker = n > 0
+        ? { federal: federal * 1e6 / n, state: state * 1e6 / n, local: local * 1e6 / n }
+        : x.perWorker;
+      income[e] = { ...x, federal, state, local, stateLocal: state + local, perWorker };
     }
   }
   const pick = <T, K extends keyof T>(o: Record<Effect, T>, k: K) =>

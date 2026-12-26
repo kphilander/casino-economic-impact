@@ -14,7 +14,7 @@
 #      (BEA NIPA Table 2.1: PCE / DPI, through FRED)
 #   b  cash wages per $1 of compensation for all private industries
 #      (wageBasis.json, the base that the calculator's fiscal module taxes)
-#   W  average 2023 QCEW private wage in the state
+#   W  average 2023 wage across satellite input sectors in the state
 #   taxes at W from the calculator's own employment- and income-tax tables
 #      (employmentTaxRates.json, incomeTaxRates.json). Employee Social
 #      Security and Medicare are added to the employer taxes that the fiscal

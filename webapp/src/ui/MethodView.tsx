@@ -137,7 +137,7 @@ export function MethodView({ model }: { model: RegionalModel }) {
           <li>
             <strong>Type II.</strong> The model adds households as an industry. The household row is labor income for each dollar of output (V001 ÷ g). The
             household column is the household spending share of each dollar of labor income, in the pattern of in-state personal consumption (in-state PCE ÷
-            all PCE), changed to industries with D. L̄ = (I − Ā)⁻¹. The spending share = 2023 national PCE ÷ disposable income × (1 − payroll and income taxes
+            all PCE). The model redistributes the external adjustment across the remaining basket to preserve local spending before applying D. L̄ = (I − Ā)⁻¹. The spending share = 2023 national PCE ÷ disposable income × (1 − payroll and income taxes
             per dollar of labor income at the state average wage).
           </li>
           <li>
@@ -185,21 +185,19 @@ export function MethodView({ model }: { model: RegionalModel }) {
           <li>
             <strong>Gambling.</strong> The StateIO 713 response, with national USEEIO 713200/US ratios: direct value added ×{ratio(NATIONAL.gambling.direct.va, 3)},
             compensation ×{ratio(NATIONAL.gambling.direct.compensation, 3)}, jobs ×{ratio(NATIONAL.gambling.direct.jobs, 3)}; supplier value added
-            ×{ratio(NATIONAL.gambling.increment.va, 3)}. Induced effects follow household income: in the closed model they are one household-spending
-            vector times direct plus supplier labor income, so all of them change by the change in that income. All land-based property types use these
-            coefficients for gaming revenue.
+            ×{ratio(NATIONAL.gambling.increment.va, 3)}. All land-based property types use these coefficients for gaming revenue.
           </li>
           <li>
             <strong>Labor income and the gaming tax.</strong> StateIO gives all states the national value-added mix. But casino revenue includes the state gaming
             tax. For this reason, the model multiplies direct gaming compensation by exp(−{PAYROLL_ADJUSTMENT.slope} × rate). The slope comes from the 2022 Economic
-            Census (n = {PAYROLL_ADJUSTMENT.n}). The leave-one-out error decreases from {PAYROLL_ADJUSTMENT.leaveOneOutMAE.before} to {PAYROLL_ADJUSTMENT.leaveOneOutMAE.after} log points.
+            Census (n = {PAYROLL_ADJUSTMENT.n}). The leave-one-state-out error decreases from {PAYROLL_ADJUSTMENT.leaveOneOutMAE.before} to {PAYROLL_ADJUSTMENT.leaveOneOutMAE.after} log points.
           </li>
           <li>
             <strong>Direct jobs of casino gaming.</strong> For commercial stand-alone casinos and casino hotels, direct gaming jobs per $1M of revenue (2023 dollars)
             are {DIRECT_JOBS_RATE.level.toFixed(2)} × exp(−{DIRECT_JOBS_RATE.slope.toFixed(3)} × rate). The rate comes from the 2022 Economic Census
             (n = {DIRECT_JOBS_RATE.n} cells in {DIRECT_JOBS_RATE.states} states). The state coefficient has no relation to observed jobs per revenue dollar across
             states. The leave-one-state-out error decreases from {DIRECT_JOBS_RATE.leaveOneStateOutMAE.stateCoefficient} to {DIRECT_JOBS_RATE.leaveOneStateOutMAE.nationalRate} log
-            points. Slot parlors, bars, tribal properties and online operators keep the state coefficient.
+            points. Stand-alone rates apply to all receipts. Hotel totals use a separately fitted level of {DIRECT_JOBS_RATE.hotelTotalLevel}. All induced increments follow Type I compensation. Slot parlors, bars, tribal properties and online operators keep the state coefficient.
           </li>
           <li>
             <strong>Range for direct jobs.</strong> The 90% range is the spread of the comparison with 2022 Economic Census jobs per revenue dollar across
@@ -214,8 +212,7 @@ export function MethodView({ model }: { model: RegionalModel }) {
           <li>
             <strong>Online.</strong> The model uses approximate ratios from operator SEC filings (2024) on the gambling profile. Direct effects: value added
             ×{ratio(NATIONAL.online.direct.va, 2)}, compensation ×{ratio(NATIONAL.online.direct.compensation, 2)}, jobs for each dollar of value added
-            ×{ratio(NATIONAL.online.direct.jobsPerVa, 2)}. Supplier effects: value added ×{ratio(NATIONAL.online.increment.va, 2)}. Induced effects change by the
-            change in direct plus supplier labor income.
+            ×{ratio(NATIONAL.online.direct.jobsPerVa, 2)}. Supplier effects: value added ×{ratio(NATIONAL.online.increment.va, 2)}.
           </li>
         </ul>
       </section>

@@ -2,10 +2,10 @@ import { useState } from 'react';
 import { STATES } from '../engine/data';
 import { CPI_YEARS, LATEST_CPI_YEAR } from '../engine/prices';
 import {
-  COMP_DEPARTMENTS, DEPARTMENTS, DEPARTMENT_LABELS, GAMING_TAX, PROPERTY_TYPES, compsApplied, defaultAnalysis, isOnline,
+  COMP_DEPARTMENTS, DEPARTMENTS, DEPARTMENT_LABELS, GAMING_TAX, propertySchedule, PROPERTY_TYPES, compsApplied, defaultAnalysis, isOnline,
   type Analysis, type CompDepartment, type Department, type PropertyType, type ScenarioResult,
 } from '../engine/scenario';
-import { hasGamingTax, taxRule, verticalSchedule, type GamingVertical } from '../engine/tax';
+import { hasGamingTax, taxRule, type GamingVertical } from '../engine/tax';
 import { NumberField, Section, Segmented, SelectField, TextField, Toggle } from './fields';
 import { money, pct } from './format';
 
@@ -26,7 +26,7 @@ export function InputsPanel({ analysis: a, update, result }: { analysis: Analysi
   const tribal = a.ownership === 'tribal' && !online;
   const v = vertical(a.propertyType);
   const stateTax = GAMING_TAX.rates[a.state];
-  const schedule = verticalSchedule(stateTax, v);
+  const schedule = propertySchedule(stateTax, a.propertyType);
   const statutory = taxRule(schedule, null, a.gamingTax.slotSharePct);
   const split = !tribal && a.gamingTax.customRate == null && (statutory.kind === 'splitTiered' || statutory.kind === 'splitFlat');
   const set = <K extends keyof Analysis>(k: K, val: Analysis[K]) => update((x) => ({ ...x, [k]: val }));
@@ -104,6 +104,15 @@ export function InputsPanel({ analysis: a, update, result }: { analysis: Analysi
           onChange={(y) => set('dollarYear', y)}
           hint="The model changes revenue to 2023 dollars (CPI-U) before it calculates jobs."
         />
+        {online && <NumberField label="Share of operations produced in state" unit="%" min={0} max={100}
+          value={a.onlineLocalPct ?? 100} onChange={n => set('onlineLocalPct', n)}
+          hint="Full local production is an upper scenario. At zero only gaming and wager taxes remain. Enter observed in-state staffing below for a positive local share." pinHint />}
+        {a.propertyType === 'ONLINE_SPORTSBOOK' && <>
+          <NumberField label="Annual authorized handle" unit="$M" min={0} value={a.sportsHandle ?? null}
+            onChange={n => set('sportsHandle', n)} hint="Used for federal excise and handle-based state taxes." />
+          {a.state === 'Illinois' && <NumberField label="Annual mobile wagers" unit="millions" min={0}
+            value={a.mobileWagersM ?? null} onChange={n => set('mobileWagersM', n)} />}
+        </>}
       </Section>
 
       {!online && a.inputMode === 'department' && (
@@ -134,7 +143,7 @@ export function InputsPanel({ analysis: a, update, result }: { analysis: Analysi
           <p className="note">{a.state} has no {v === 'land' ? 'commercial casino' : v === 'igaming' ? 'iGaming' : 'sports betting'} tax schedule. To calculate a tax, enter a rate.</p>
         )}
         {a.inputMode === 'total' && !online && (
-          <p className="note">With total revenue only, the model calculates no {tribal ? 'revenue share' : 'gaming tax'}. A rate that you enter here changes only the gaming-tax adjustment of direct labor income.</p>
+          <p className="note">With total revenue only, the model calculates no {tribal ? 'revenue share' : 'gaming tax'}. A custom rate affects modeled gaming compensation and eligible direct jobs.</p>
         )}
         <NumberField
           label={tribal ? 'Revenue share' : 'Custom rate (replaces the schedule)'}

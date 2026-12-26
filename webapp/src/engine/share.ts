@@ -58,6 +58,8 @@ export function migrate(raw: unknown): Analysis | null {
       other: num(rev.other), total: num(rev.total),
     } as Record<Department | 'total', number | null>,
     known,
+    ...Object.fromEntries(['sportsHandle', 'mobileWagersM', 'onlineLocalPct']
+      .filter(k => o[k] != null).map(k => [k, num(o[k])])),
     gamingTax: tax,
     comps,
     dollarYear: num(legacy ? o.analysisYear : o.dollarYear),

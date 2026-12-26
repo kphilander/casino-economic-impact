@@ -75,11 +75,11 @@ This preserves the gambling supply-chain structure as an approximation while cor
 | Operator | Employees | Revenue | Emp/$1M Rev | Source |
 |---|---|---|---|---|
 | DraftKings | 5,100 | $4.77B | 1.07 | 10-K FY2024, filed 2025-02-14 (CIK 0001883685) |
-| Rush Street Interactive | 883 | $924M | 0.96 | 10-K FY2024, filed 2025-02-28 (CIK 0001793659) |
+| Rush Street Interactive | 883 employees and contractors globally | $924M | 0.96 | 10-K FY2024, filed 2025-02-28 (CIK 0001793659) |
 | **Average** | | | **1.01** | |
-| Land-based average (AGA) | 332,000 | $66B | 5.03 | AGA State of the States 2022 |
+| Illustrative land staffing | — | — | 5.0 | Assumed reference, not observed state employment |
 
-**BetMGM** was initially included but removed from calculations. As a joint venture between MGM Resorts and Entain, its reported ~1,400 employees understates the true workforce supporting $2.1B in revenue — Entain provides the technology platform and MGM provides brand/marketing infrastructure, both on parent company payrolls. Its 0.67 emp/$1M figure is unreliable. RSI, as a standalone public company, confirms the DraftKings ratio.
+**BetMGM** was initially included but removed from calculations. As a joint venture between MGM Resorts and Entain, its reported ~1,400 employees understates the true workforce supporting $2.1B in revenue — Entain provides the technology platform and MGM provides brand/marketing infrastructure, both on parent company payrolls. Its 0.67 emp/$1M figure is unreliable. RSI and DraftKings use different workforce definitions. Neither establishes a local employment rate.
 
 **Flutter/FanDuel** (27,345 employees / $14.05B revenue) was used as contextual reference but excluded from the average because its global workforce includes non-US operations (Paddy Power, Betfair, international markets) that are not comparable to a US-only online gambling operator.
 

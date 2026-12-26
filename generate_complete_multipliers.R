@@ -89,21 +89,12 @@ gambling_multipliers <- employment_multipliers %>%
       (Parent_Type_I_Tax - Parent_Direct_Tax_Coef) *
       gambling_ratio$topi_indirect_ratio,
 
-    # Induced effects. In the closed StateIO model the induced response to any
-    # final demand is the same household-spending vector times the household
-    # income of the direct and supplier rounds (Type I compensation). So every
-    # induced increment of 713 scales by one factor: gambling Type I
-    # compensation / 713 Type I compensation. Scaling each metric by its own
-    # supplier-side ratio would ignore the lower direct compensation of 713200.
-    Induced_Scale = Type_I_Wage / Parent_Type_I_Wage,
-    Type_II_Output = Type_I_Output +
-      (Type_II_Output - Parent_Type_I_Output) * Induced_Scale,
-    Type_II_VA = Type_I_VA +
-      (Type_II_VA - Parent_Type_I_VA) * Induced_Scale,
-    Type_II_Wage = Type_I_Wage +
-      (Type_II_Wage - Parent_Type_I_Wage) * Induced_Scale,
-    Type_II_Tax = Type_I_Tax +
-      (Type_II_Tax - Parent_Type_I_Tax) * Induced_Scale,
+    # Same household technology. All induced effects change with Type I compensation.
+    Parent_Income_Scale = Type_I_Wage / Parent_Type_I_Wage,
+    Type_II_Output = Type_I_Output + (Type_II_Output - Parent_Type_I_Output) * Parent_Income_Scale,
+    Type_II_VA = Type_I_VA + (Type_II_VA - Parent_Type_I_VA) * Parent_Income_Scale,
+    Type_II_Wage = Type_I_Wage + (Type_II_Wage - Parent_Type_I_Wage) * Parent_Income_Scale,
+    Type_II_Tax = Type_I_Tax + (Type_II_Tax - Parent_Type_I_Tax) * Parent_Income_Scale,
 
     VA_M = Industry_Output_M * Direct_VA_Coef,
     Direct_Jobs_Per_1M_Output = Parent_Direct_Jobs_Per_1M_Output *
@@ -134,7 +125,7 @@ gambling_multipliers <- employment_multipliers %>%
     Sector_Name = "Gambling Industries",
     Calibration_Source = "USEEIOv2.0.1-411 713200/US relative to output-weighted 713 parent"
   ) %>%
-  select(-starts_with("Parent_"), -Induced_Scale)
+  select(-starts_with("Parent_"))
 
 # State QCEW gambling detail is reference/validation data only. It never
 # replaces the nationally calibrated production function or direct coefficient.

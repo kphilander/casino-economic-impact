@@ -78,8 +78,8 @@ function Headline({ r }: { r: ScenarioResult }) {
       <div className="figures-strip">
         <Stat label="GDP (value added)" value={money(t.gdp.total)} sub={`${money(t.gdp.direct)} direct`} />
         <Stat label="Labor income" value={money(t.compensation.total)} sub="employee compensation" />
-        <Stat label="Output" value={money(t.output.total)} sub={`multiplier ${ratio(t.output.total / t.output.direct)}`} />
-        <Stat label="Tax revenue" value={money(r.fiscal.totals.all.total)}
+        <Stat label="Output" value={money(t.output.total)} sub={t.output.direct > 0 ? `multiplier ${ratio(t.output.total / t.output.direct)}` : 'No local production'} />
+        <Stat label={r.analysis.inputMode === 'total' && !isOnline(r.analysis.propertyType) ? 'Taxes excluding statutory gaming tax' : 'Tax revenue'} value={money(r.fiscal.totals.all.total)}
           sub={`${money(r.fiscal.totals.stateLocal.total)} state and local`} />
       </div>
     </section>
@@ -91,15 +91,24 @@ function Notes({ r }: { r: ScenarioResult }) {
   const notes: [string, string][] = [];
   const online = isOnline(a.propertyType);
   const tribal = a.ownership === 'tribal' && !online;
+  if (a.propertyType === 'ONLINE_SPORTSBOOK') {
+    if (!a.sportsHandle && a.state !== 'Tennessee') notes.push(['Partial tax estimate', 'Federal wagering excise is excluded until you enter handle.']);
+    if (a.state === 'Illinois' && a.mobileWagersM == null && a.gamingTax.customRate == null)
+      notes.push(['Missing wager count', 'The Illinois per-wager tax is excluded. Enter mobile wagers in millions.']);
+  }
+  if (a.propertyType === '713210' && r.directJobsRate && a.inputMode === 'department')
+    notes.push(['Stand-alone employment', 'The all-receipts estimate is allocated in proportion to department revenue. These allocations are not measured departmental staffing.']);
   if (r.payrollAdjustment) {
     const p = r.payrollAdjustment;
-    notes.push(['Gaming-tax adjustment', `The gaming tax decreases direct labor income of gaming by ${pct(1 - p.factor)} (${money(p.directChange)}). Casino revenue includes this tax, at a rate of ${pct(p.rate)}. The adjustment comes from a comparison of the model with the 2022 Economic Census. Direct GDP does not change.`]);
+    notes.push(['Gaming-tax adjustment', `The gaming tax decreases direct labor income of gaming by ${pct(1 - p.factor)} (${money(p.directChange)}). The labor model uses a rate of ${pct(p.rate)}. The adjustment comes from a comparison of the model with the 2022 Economic Census. Direct GDP does not change.`]);
   }
   if (r.directJobsRate) {
     const j = r.directJobsRate;
-    notes.push(['Direct gaming jobs', `Direct jobs of gaming use a national rate of ${j.perMillion.toFixed(2)} jobs per $1M of revenue (2023 dollars) at a gaming tax rate of ${pct(j.rate)}. The state coefficient is ${j.stateCoefficient.toFixed(2)}. The rate comes from the 2022 Economic Census. It is the same for small and large casinos, but large casinos usually have fewer jobs per revenue dollar. If you have observed jobs, enter them.`]);
+    notes.push(['Direct jobs', `Modeled direct jobs on eligible streams use a national rate of ${j.perMillion.toFixed(2)} jobs per $1M of revenue (2023 dollars) at a gaming tax rate of ${pct(j.rate)}. The state coefficient is ${j.stateCoefficient.toFixed(2)}. The rate comes from the 2022 Economic Census. It is the same for small and large casinos, but large casinos usually have fewer jobs per revenue dollar. If you have observed jobs, enter them.`]);
   }
   const g = r.gamingAccounts;
+  if (g && g.valueAdded > 0)
+    notes.push(['Gaming accounts', `Implied gross operating surplus is ${money(g.impliedSurplus)} (${pct(g.impliedSurplus / g.valueAdded, 1)} of direct gaming GDP). This residual uses a national cost structure.`]);
   if (g && g.impliedSurplus < 0) {
     notes.push(['High gaming tax', `Direct labor income (${money(g.compensation)}), the ${tribal ? 'revenue share' : 'gaming tax'} (${money(g.gamingTax)}) and other direct taxes (${money(g.otherTopi)}) of gaming are more than its direct GDP (${money(g.valueAdded)}). The model gives gaming the same GDP and supplier purchases for each revenue dollar in all states. At this tax rate, direct GDP is possibly too low and supplier effects are possibly too high. If you have observed jobs and wages, enter them.`]);
   }
@@ -112,11 +121,13 @@ function Notes({ r }: { r: ScenarioResult }) {
     notes.push(['Tribal ownership', 'The compact revenue share replaces the gaming tax. The gaming enterprise is on trust land, so the model includes no direct taxes on production for it. There is no range for jobs, because the Economic Census does not include most tribal casinos.']);
   }
   if (online) {
-    notes.push(['Online operator', 'The coefficients for online operators are approximate. They come from ratios in operator SEC filings. If you have observed jobs and wages in the state, enter them.']);
+    notes.push(['Online operator', 'Operator filings cover multiple locations. The local production share is an assumption. Gaming taxes use full GGR. Enter in-state jobs and wages if available.']);
   }
   if (a.inputMode === 'total' && !online) {
     notes.push(['Total revenue only', 'The model uses the gambling coefficients for all of the total revenue. It calculates no gaming tax for this revenue. To use the correct industries for lodging, food and other revenue, enter revenue by department.']);
   }
+  if (!online && a.inputMode === 'total' && Object.entries(a.known).some(([key,k]) => key !== 'total' && (k.jobs != null || k.wages != null)))
+    notes.push(['Department observations retained', 'Total mode ignores departmental inputs. Enter whole-property observations to replace modeled values.']);
   const user = r.streams.filter((s) => s.impact.sources.jobs === 'user' || s.impact.sources.compensation === 'user');
   if (user.length) notes.push(['Observed data', `Observed jobs or wages replace the direct values of the model for: ${user.map((s) => s.label.toLowerCase()).join(', ')}.`]);
   if (!notes.length) return null;
@@ -213,7 +224,7 @@ export function FiscalTable({ fiscal, showGamingNote }: { fiscal: Fiscal; showGa
       </div>
       <p className="footnote">
         {showGamingNote && `For the gaming stream, the gaming tax replaces the gaming part of the direct taxes on production in the I-O model. The model keeps the other ${pct(NON_GAMING_TOPI_SHARE)} (property taxes and licenses). `}
-        Payroll and income taxes use cash wages. The model calculates cash wages from BEA compensation with QCEW-to-BEA wage ratios.
+        Payroll and income taxes use cash wages. Direct payroll and income taxes use each department’s average pay. Supplier and induced taxes use separate effect averages.
         {fiscal.incomeTaxMethod === 'per_worker' ? ' For income taxes, the model counts each job as a single filer at the average wage. It uses 2025 federal, state and typical local tax schedules.' : ''}
       </p>
     </>
@@ -228,7 +239,7 @@ function Industries({ r, model }: { r: ScenarioResult; model: RegionalModel }) {
     .sort((x, y) => y.jobsN - x.jobsN)
     .slice(0, 10);
   const max = top[0].jobsN;
-  const profiled = r.streams.some((s) => s.activity === 'gambling' || s.activity === 'online');
+  const profiled = r.streams.some((s) => (s.activity === 'gambling' || s.activity === 'online') && s.revenue > 0);
   return (
     <section className="card">
       <h3>Supplier and induced jobs by industry</h3>
@@ -287,6 +298,18 @@ function Construction({ r }: { r: ScenarioResult }) {
 export function ResultsView({ r, model }: { r: ScenarioResult; model: RegionalModel }) {
   const a = r.analysis;
   const title = a.name.trim() || `${PROPERTY_TYPES[a.propertyType].label}, ${a.state}`;
+  if (r.streams.length === 0 && !r.gamingTax && r.construction) {
+    // Construction only: no operating revenue was entered.
+    return (
+      <div className="results">
+        <div className="results-head">
+          <h2>{title}</h2>
+          <p>Construction impact in {a.state}, in {r.dollarYear} dollars. Enter annual revenue to see the impact of operations.</p>
+        </div>
+        <Construction r={r} />
+      </div>
+    );
+  }
   return (
     <div className="results">
       <div className="results-head">

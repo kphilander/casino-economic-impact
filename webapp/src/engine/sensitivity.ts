@@ -23,7 +23,7 @@ export function sweepGgr(a: Analysis, model: RegionalModel, spread = 0.4, steps 
   for (let i = 0; i < steps; i++) {
     const factor = 1 - spread + (2 * spread * i) / (steps - 1);
     const r = computeScenario(withGgr(a, factor), model, options);
-    if (r) out.push({ x: baseGgr(a) * factor, label: `${Math.round(factor * 100)}%`, ...headline(r) });
+    if (r && r.streams.length) out.push({ x: baseGgr(a) * factor, label: `${Math.round(factor * 100)}%`, ...headline(r) });
   }
   return out;
 }
@@ -34,7 +34,7 @@ export function sweepTaxRate(a: Analysis, model: RegionalModel, maxRate = 0.4, s
   for (let i = 0; i < steps; i++) {
     const rate = (maxRate * i) / (steps - 1);
     const r = computeScenario({ ...a, gamingTax: { ...a.gamingTax, customRate: rate } }, model, options);
-    if (r) out.push({ x: rate, label: `${(rate * 100).toFixed(0)}%`, ...headline(r) });
+    if (r && r.streams.length) out.push({ x: rate, label: `${(rate * 100).toFixed(0)}%`, ...headline(r) });
   }
   return out;
 }
@@ -47,7 +47,7 @@ export function householdSpendingRange(a: Analysis, model: RegionalModel): House
   const out: HouseholdPoint[] = [];
   for (const [key, share] of [['low', low], ['central', central], ['high', high]] as const) {
     const r = computeScenario(a, model.withHouseholdSpending(share));
-    if (r) out.push({ key, share, ...headline(r) });
+    if (r && r.streams.length) out.push({ key, share, ...headline(r) });
   }
   return out;
 }
@@ -60,7 +60,7 @@ export function project(a: Analysis, model: RegionalModel, years = 5, cagr = 0.0
   for (let y = 0; y < years; y++) {
     const factor = (1 + cagr) ** y;
     const r = computeScenario(withGgr(a, factor), model, options);
-    if (r) series.push({ year: startYear + y, ggr: baseGgr(a) * factor, ...headline(r) });
+    if (r && r.streams.length) series.push({ year: startYear + y, ggr: baseGgr(a) * factor, ...headline(r) });
   }
   const cumulative = series.reduce((acc, s) => ({
     output: acc.output + s.output, gdp: acc.gdp + s.gdp, compensation: acc.compensation + s.compensation,

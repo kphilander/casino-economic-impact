@@ -9,7 +9,7 @@
  * increments in the old data are differences of 4-decimal multipliers, which
  * carry up to 1e-4 of error per dollar of revenue.
  */
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import legacy from './__fixtures__/legacy-scenarios.json';
 import legacySatellite from './__fixtures__/legacy-satellite.json';
 import { NATIONAL, stateByName } from './data';
@@ -37,6 +37,24 @@ function withoutFte(x: unknown): unknown {
   }
   return x;
 }
+
+// Reproduce the frozen fixture's pooled payroll, historical labor inputs
+// and tax schedule here only. Current policy has separate regression tests.
+vi.mock('./fiscal', async importOriginal => {
+  const api = await importOriginal<typeof import('./fiscal')>();
+  return { ...api, buildFiscal: (input: import('./fiscal').FiscalInput, data: import('./fiscal').FiscalData) =>
+    api.buildFiscal({ ...input, directGroups: undefined }, data) };
+});
+vi.mock('../data/directJobsRate.json', async importOriginal => {
+  const data = await importOriginal<{default: typeof import('../data/directJobsRate.json')}>();
+  return { default: { ...data.default, propertyTypes: [] } };
+});
+vi.mock('../data/gamingTaxRates.json', async importOriginal => {
+  const data = await importOriginal<{default: typeof import('../data/gamingTaxRates.json')}>();
+  const historical = structuredClone(data.default);
+  historical.rates.Michigan.minimumAddOn = 0;
+  return { default: historical };
+});
 
 const REL = 3e-4;
 /** Absolute tolerance per $M of revenue in the analysis. */
@@ -111,7 +129,13 @@ function legacyShape(r: ScenarioResult) {
  * It also predates the national gaming rate for direct jobs (November 2026),
  * so the comparison keeps the state coefficient ({ directJobs: 'coefficient' }).
  * rules.test.ts checks the rate.
+ *
+ * It also predates induced effects that follow household income in the
+ * gambling and online profiles (December 2026), so the comparison scales them
+ * the earlier way ({ induced: 'supplier' }). io.test.ts checks the current
+ * rule against the R outputs, and rules.test.ts checks it against the closed model.
  */
+const LEGACY = { directJobs: 'coefficient', induced: 'supplier' } as const;
 const tableLoaders = import.meta.glob<StateTables>('../data/io/[A-Z][A-Z].json', { import: 'default' });
 const legacyModels = new Map<string, Promise<RegionalModel>>();
 
@@ -137,7 +161,7 @@ describe('rebuilt engine matches the pre-rebuild engine', () => {
   for (const c of legacy.cases) {
     test(c.id, async () => {
       const a = migrate(c.analysis)!;
-      const r = computeScenario(a, await modelFor(a.state), { directJobs: 'coefficient' })!;
+      const r = computeScenario(a, await modelFor(a.state), LEGACY)!;
       const errors: string[] = [];
       const revenue = r.streams.reduce((s, x) => s + x.revenue, 0) + (r.construction?.localSpend ?? 0);
       compare(withoutFte(legacyShape(r)), withoutFte(c.result), c.id, errors, ABS_PER_REVENUE * revenue);
@@ -150,7 +174,7 @@ describe('rebuilt engine matches the pre-rebuild engine', () => {
     const model = await modelFor(a.state);
     const errors: string[] = [];
     const abs = ABS_PER_REVENUE * 1.4 * 900;
-    const old = { directJobs: 'coefficient' } as const;
+    const old = LEGACY;
     // All taxes now include employee FICA; the case comparisons above check the
     // tax lines with it taken out, so the sweeps compare the other values.
     const rename = (p: { output: number; gdp: number; jobs: number; compensation: number; gamingTax: number }) =>

@@ -3,7 +3,7 @@
  * model per $1M of revenue (final demand).
  */
 import type { RegionalModel, Response } from './io';
-import { applyProfile, gamblingProfile, onlineProfile } from './profiles';
+import { applyProfile, gamblingProfile, onlineProfile, type InducedRule } from './profiles';
 import { NATIONAL } from './data';
 
 export type ActivityKey = 'gambling' | 'online' | 'lodging' | 'food' | 'other' | 'construction';
@@ -26,24 +26,29 @@ export const ACTIVITIES: Record<ActivityKey, Activity> = {
   construction: { key: 'construction', label: 'Construction', sector: '23', ioSector: '23' },
 };
 
-const responses = new WeakMap<RegionalModel, Map<ActivityKey, Response>>();
+const responses = new WeakMap<RegionalModel, Map<string, Response>>();
 
-/** Response of the regional model to $1M of revenue for an activity (memoized). */
-export function activityResponse(model: RegionalModel, key: ActivityKey): Response {
+/**
+ * Response of the regional model to $1M of revenue for an activity (memoized).
+ * `induced` selects how the gambling and online profiles scale induced
+ * effects (profiles.ts); 'supplier' is for regression tests only.
+ */
+export function activityResponse(model: RegionalModel, key: ActivityKey, induced: InducedRule = 'income'): Response {
   let byKey = responses.get(model);
   if (!byKey) { byKey = new Map(); responses.set(model, byKey); }
-  const hit = byKey.get(key);
+  const cacheKey = `${key}:${induced}`;
+  const hit = byKey.get(cacheKey);
   if (hit) return hit;
   let r: Response;
   if (key === 'gambling') {
-    r = applyProfile(model.respond('713'), gamblingProfile(NATIONAL.gambling));
+    r = applyProfile(model.respond('713'), gamblingProfile(NATIONAL.gambling), induced);
   } else if (key === 'online') {
     const fte5415 = model.coefficients.ftePerJob[model.index[NATIONAL.online.fteSector]];
-    r = applyProfile(activityResponse(model, 'gambling'), onlineProfile(NATIONAL.online, fte5415));
+    r = applyProfile(activityResponse(model, 'gambling', induced), onlineProfile(NATIONAL.online, fte5415), induced);
   } else {
     r = model.respond(ACTIVITIES[key].ioSector);
   }
-  byKey.set(key, r);
+  byKey.set(cacheKey, r);
   return r;
 }
 

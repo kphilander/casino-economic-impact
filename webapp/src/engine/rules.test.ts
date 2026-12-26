@@ -8,7 +8,7 @@ import { loadModel } from './data';
 import { activityResponse } from './activities';
 import { streamImpact, type StreamOptions } from './impact';
 import { multipliers, type StateTables } from './io';
-import { householdSpendingRange } from './sensitivity';
+import { householdSpendingRange, sweepGgr } from './sensitivity';
 import { CPI, deflator } from './prices';
 import {
   GAMING_TAX, PAYROLL_ADJUSTMENT, WAGE_BASIS, compsApplied, computeScenario, defaultAnalysis, fiscalDataFor,
@@ -83,11 +83,11 @@ describe('gaming-tax payroll adjustment and jobs ranges', () => {
     const a: Analysis = { ...defaultAnalysis(), state: 'Pennsylvania', propertyType: '713210', revenue: { gaming: 200, food: null, lodging: null, other: null, total: null } };
     const r = computeScenario(a, model)!;
     const noTax = computeScenario({ ...a, state: 'Pennsylvania', gamingTax: { customRate: 0, slotSharePct: 70 } }, model)!;
-    const f = Math.exp(-PAYROLL_ADJUSTMENT.slope * r.gamingTax!.effectiveRate);
+    const f = Math.exp(-PAYROLL_ADJUSTMENT.slope * 0.4);
     expect(r.payrollAdjustment!.factor).toBeCloseTo(f, 12);
     expect(r.totals.compensation.direct).toBeCloseTo(noTax.totals.compensation.direct * f, 9);
     // Direct jobs fall with the rate through the national gaming rate, not through this factor.
-    expect(r.totals.jobs.direct).toBeCloseTo(noTax.totals.jobs.direct * Math.exp(-DIRECT_JOBS_RATE.slope * r.gamingTax!.effectiveRate), 9);
+    expect(r.totals.jobs.direct).toBeCloseTo(noTax.totals.jobs.direct * Math.exp(-DIRECT_JOBS_RATE.slope * 0.4), 9);
     expect(r.totals.gdp.direct).toBeCloseTo(noTax.totals.gdp.direct, 9);
     expect(r.totals.jobs.induced).toBeLessThan(noTax.totals.jobs.induced);
   });
@@ -112,7 +112,7 @@ describe('taxes', () => {
 
   test('verified 2026 schedules: add-ons, handle taxes and custom rates', () => {
     expect(tax('New Jersey', 100)).toBeCloseTo(9.25, 9);
-    expect(tax('Michigan', 100)).toBeCloseTo(20.25, 9);
+    expect(tax('Michigan', 100)).toBeCloseTo(23, 9);
     expect(tax('Indiana', 20)).toBeCloseTo(20 * 0.13, 9);
     expect(tax('Mississippi', 100)).toBeCloseTo(0.6 * 0.044 + 1.008 * 0.066 + 98.392 * 0.088 + 100 * 0.032, 9);
     expect(tax('Tennessee', 100, 'sports')).toBeCloseTo(100 * 0.0185 / 0.095, 9);
@@ -510,7 +510,7 @@ describe('optional complimentaries', () => {
     expect(r.gamingAccounts!.gamingTax).toBeCloseTo(plain.gamingTax!.amount, 12);
   });
 
-  test('with comps, the national jobs rate applies to GGR less comps at the tax rate on GGR', async () => {
+  test('with comps, the national jobs rate applies to GGR less comps at the fitted state rate', async () => {
     // Pennsylvania has a high gaming tax, so the tax base and the rate both matter.
     const model = await loadModel('PA');
     const comps = { food: 39.6, lodging: 59.9, other: 4.1 };
@@ -523,8 +523,8 @@ describe('optional complimentaries', () => {
     expect(r.gamingTax!.ggr).toBe(293.5);
     expect(r.gamingTax!.amount).toBeCloseTo(plain.gamingTax!.amount, 12);
     expect(r.gamingTax!.effectiveRate).toBeCloseTo(plain.gamingTax!.effectiveRate, 12);
-    // Direct gaming jobs = national rate at that tax rate x (GGR - comps) in 2023 dollars.
-    const per = DIRECT_JOBS_RATE.level * Math.exp(-DIRECT_JOBS_RATE.slope * r.gamingTax!.effectiveRate);
+    // Direct gaming jobs = national rate at the blended rate x (GGR - comps) in 2023 dollars.
+    const per = DIRECT_JOBS_RATE.level * Math.exp(-DIRECT_JOBS_RATE.slope * 0.4);
     const g = r.streams.find((s) => s.key === 'gaming')!;
     expect(g.revenue).toBeCloseTo(293.5 - total, 12);
     expect(g.impact.sources.jobs).toBe('rate');
@@ -533,8 +533,8 @@ describe('optional complimentaries', () => {
     expect(g.impact.jobs.direct / g0.jobs.direct).toBeCloseTo((293.5 - total) / 293.5, 12);
     // The rate summary reports the same rate, its source and the per-$1M value.
     expect(r.directJobsRate).toEqual({ ...plain.directJobsRate, perMillion: expect.any(Number) });
-    expect(r.directJobsRate!.rate).toBeCloseTo(r.gamingTax!.effectiveRate, 12);
-    expect(r.directJobsRate!.rateSource).toBe('computed');
+    expect(r.directJobsRate!.rate).toBeCloseTo(0.4, 12);
+    expect(r.directJobsRate!.rateSource).toBe('blended');
     expect(r.directJobsRate!.perMillion).toBeCloseTo(per, 12);
     // The departments that receive comps keep their own coefficients.
     for (const k of ['food', 'lodging', 'other'] as const) {
@@ -542,7 +542,7 @@ describe('optional complimentaries', () => {
     }
   });
 
-  test('stand-alone casino with comps: the jobs rate applies to all of GGR', async () => {
+  test('stand-alone jobs follow all receipts once, independent of comps', async () => {
     const model = await loadModel('PA');
     const casino = (): Analysis => ({
       ...defaultAnalysis(), state: 'Pennsylvania', propertyType: '713210', dollarYear: 2025,
@@ -556,13 +556,13 @@ describe('optional complimentaries', () => {
     // Output of the gaming stream is GGR less the comps; the tax is on GGR.
     expect(g.revenue).toBeCloseTo(200 - 15, 12);
     expect(r.gamingTax!.amount).toBeCloseTo(plain.gamingTax!.amount, 12);
-    // Direct gaming jobs and FTEs do not change: rate x all of GGR in 2023 dollars.
-    const per = DIRECT_JOBS_RATE.level * Math.exp(-DIRECT_JOBS_RATE.slope * r.gamingTax!.effectiveRate);
+    // The allocation moves while property jobs stay fixed.
+    const per = DIRECT_JOBS_RATE.level * Math.exp(-DIRECT_JOBS_RATE.slope * 0.4);
     expect(g.impact.sources.jobs).toBe('rate');
-    expect(g.impact.basis.directJobsRevenue).toBe(200);
-    expect(g.impact.jobs.direct).toBeCloseTo(200 * r.deflator * per, 9);
-    expect(g.impact.jobs.direct).toBeCloseTo(g0.impact.jobs.direct, 9);
-    expect(g.impact.fte.direct).toBeCloseTo(g0.impact.fte.direct, 9);
+    expect(g.impact.basis.directJobsRevenue).toBe(185);
+    expect(g.impact.jobs.direct).toBeCloseTo(185 * r.deflator * per, 9);
+    expect(r.totals.jobs.direct).toBeCloseTo(plain.totals.jobs.direct, 9);
+    expect(g.impact.fte.direct / g0.impact.fte.direct).toBeCloseTo(185 / 200, 9);
     // Everything else in the gaming stream follows the smaller output.
     expect(g.impact.output.direct).toBeCloseTo(185, 12);
     expect(g.impact.jobs.indirect / g0.impact.jobs.indirect).toBeCloseTo(185 / 200, 12);
@@ -611,7 +611,7 @@ describe('national gaming rate for direct jobs', () => {
     const { level, slope } = DIRECT_JOBS_RATE;
     expect(directJobsRate(0, '713210', 'commercial', 'department', 'gaming')).toBeCloseTo(level, 12);
     expect(directJobsRate(0.4, '721120', 'commercial', 'department', 'gaming')).toBeCloseTo(level * Math.exp(-slope * 0.4), 12);
-    expect(directJobsRate(0.4, '721120', 'commercial', 'total', 'total')).toBeCloseTo(level * Math.exp(-slope * 0.4), 12);
+    expect(directJobsRate(0.4, '721120', 'commercial', 'total', 'total')).toBeCloseTo(DIRECT_JOBS_RATE.hotelTotalLevel * Math.exp(-slope * 0.4), 12);
     expect(directJobsRate(-1, '713210', 'commercial', 'total', 'total')).toBeCloseTo(level, 12);
     expect(directJobsRate(0.4, '721120', 'commercial', 'department', 'lodging')).toBeNull();
     expect(directJobsRate(0.4, '713290', 'commercial', 'department', 'gaming')).toBeNull();
@@ -626,7 +626,7 @@ describe('national gaming rate for direct jobs', () => {
     const old = computeScenario(pa(), model, { directJobs: 'coefficient' })!;
     const g = r.streams.find((s) => s.key === 'gaming')!.impact;
     const g0 = old.streams.find((s) => s.key === 'gaming')!.impact;
-    const per = DIRECT_JOBS_RATE.level * Math.exp(-DIRECT_JOBS_RATE.slope * r.gamingTax!.effectiveRate);
+    const per = DIRECT_JOBS_RATE.level * Math.exp(-DIRECT_JOBS_RATE.slope * 0.4);
     expect(g.sources.jobs).toBe('rate');
     expect(g.jobs.direct).toBeCloseTo(200 * r.deflator * per, 9);
     expect(g.fte.direct / g.jobs.direct).toBeCloseTo(g0.fte.direct / g0.jobs.direct, 12);
@@ -636,8 +636,8 @@ describe('national gaming rate for direct jobs', () => {
     expect(g.jobs.indirect).toBe(g0.jobs.indirect);
     expect(g.jobs.induced).toBe(g0.jobs.induced);
     const food = (x: typeof r) => x.streams.find((s) => s.key === 'food')!.impact;
-    expect(food(r).jobs).toEqual(food(old).jobs);
-    expect(food(r).sources.jobs).toBe('model');
+    expect(food(r).jobs.indirect).toEqual(food(old).jobs.indirect);
+    expect(food(r).sources.jobs).toBe('rate');
     expect(old.directJobsRate).toBeNull();
   });
 
@@ -646,12 +646,221 @@ describe('national gaming rate for direct jobs', () => {
     const known = computeScenario(pa({ known: { ...defaultAnalysis().known, gaming: { jobs: 700, wages: null } } }), model)!;
     expect(known.streams[0].impact.jobs.direct).toBe(700);
     expect(known.streams[0].impact.sources.jobs).toBe('user');
-    expect(known.directJobsRate).toBeNull();
+    expect(known.streams[1].impact.sources.jobs).toBe('rate');
     for (const over of [{ propertyType: '713290' }, { ownership: 'tribal' }] as Partial<Analysis>[]) {
       const r = computeScenario(pa(over), model)!;
       const old = computeScenario(pa(over), model, { directJobs: 'coefficient' })!;
       expect(r.totals.jobs).toEqual(old.totals.jobs);
       expect(r.directJobsRate).toBeNull();
     }
+  });
+});
+
+describe('corrections of December 2026', () => {
+  const sum = (v: Float64Array) => v.reduce((s, x) => s + x, 0);
+  const typeIComp = (r: ReturnType<typeof activityResponse>) => sum(r.compensation.direct) + sum(r.compensation.indirect);
+
+  test('induced effects are one household-spending vector times Type I compensation', async () => {
+    // The closed model's own identity, read from L2: induced output per dollar
+    // of Type I compensation is the same for every industry that starts it.
+    const model = await loadModel('PA');
+    const per = (r: ReturnType<typeof activityResponse>) => model.industries.map((_, i) => r.output.induced[i] / typeIComp(r));
+    const ref = per(model.respond('713'));
+    for (const code of ['721', '722', '711AS', '23']) {
+      per(model.respond(code)).forEach((v, i) => expect(v).toBeCloseTo(ref[i], 12));
+    }
+    // The gambling and online profiles keep that identity for every metric.
+    for (const key of ['gambling', 'online'] as const) {
+      const p = activityResponse(model, key);
+      per(p).forEach((v, i) => expect(v).toBeCloseTo(ref[i], 12));
+      const parent = key === 'gambling' ? model.respond('713') : activityResponse(model, 'gambling');
+      const k = typeIComp(p) / typeIComp(parent);
+      for (const m of ['va', 'compensation', 'topi', 'jobs', 'fte'] as const) {
+        expect(sum(p[m].induced)).toBeCloseTo(sum(parent[m].induced) * k, 12);
+      }
+    }
+    // The earlier rule overstated them.
+    const old = activityResponse(model, 'gambling', 'supplier');
+    expect(sum(old.jobs.induced) / sum(activityResponse(model, 'gambling').jobs.induced)).toBeGreaterThan(1.09);
+  });
+
+  test('observed zero jobs and wages are used, not ignored', async () => {
+    const model = await loadModel('NJ');
+    const a: Analysis = {
+      ...defaultAnalysis(), state: 'New Jersey', propertyType: 'ONLINE_CASINO',
+      revenue: { gaming: 100, food: null, lodging: null, other: null, total: null },
+    };
+    const none = computeScenario({ ...a, known: { ...a.known, gaming: { jobs: 0, wages: 0 } } }, model)!;
+    expect(none.totals.jobs.direct).toBe(0);
+    expect(none.totals.cashWages.direct).toBe(0);
+    expect(none.totals.compensation.direct).toBe(0);
+    expect(none.streams[0].impact.sources).toEqual({ jobs: 'user', compensation: 'user' });
+    // Induced effects keep only the supplier round's labor income.
+    const modeled = computeScenario(a, model)!;
+    expect(none.totals.jobs.induced).toBeLessThan(modeled.totals.jobs.induced);
+    expect(none.totals.jobs.indirect).toBeCloseTo(modeled.totals.jobs.indirect, 9);
+    // Empty fields still mean "use the model".
+    expect(modeled.streams[0].impact.sources.jobs).toBe('model');
+  });
+
+  test('total mode uses only a whole-property observation', async () => {
+    const model = await loadModel('PA');
+    const a: Analysis = {
+      ...defaultAnalysis(), state: 'Pennsylvania', propertyType: '713210', inputMode: 'total',
+      revenue: { gaming: null, food: null, lodging: null, other: null, total: 325 },
+    };
+    const plain = computeScenario(a, model)!;
+    // A departmental value left over from department mode does not replace the property.
+    const partial = computeScenario({ ...a, known: { ...a.known, food: { jobs: 200, wages: null } } }, model)!;
+    expect(partial.totals.jobs.direct).toBeCloseTo(plain.totals.jobs.direct, 9);
+    const whole = computeScenario({ ...a, known: { ...a.known, total: { jobs: 1100, wages: 45 } } }, model)!;
+    expect(whole.totals.jobs.direct).toBe(1100);
+    expect(whole.totals.cashWages.direct).toBe(45);
+    // Department mode ignores the whole-property value.
+    const dept = computeScenario({ ...a, inputMode: 'department', revenue: { gaming: 300, food: 20, lodging: null, other: 5, total: null }, known: { ...a.known, total: { jobs: 1100, wages: 45 } } }, model)!;
+    expect(dept.streams.every((s) => s.impact.sources.jobs !== 'user')).toBe(true);
+  });
+
+  test('links saved before December 2026 keep their total-mode observations', () => {
+    const old = { ...defaultAnalysis(), inputMode: 'total', known: { gaming: { jobs: 900, wages: 30 }, food: { jobs: 200, wages: 5 }, lodging: { jobs: null, wages: null }, other: { jobs: null, wages: null } } };
+    expect(migrate(old)!.known.total).toEqual({ jobs: 1100, wages: 35 });
+    expect(migrate({ ...old, inputMode: 'department' })!.known.total).toEqual({ jobs: null, wages: null });
+    const current = { ...old, known: { ...old.known, total: { jobs: 50, wages: null } } };
+    expect(migrate(current)!.known.total).toEqual({ jobs: 50, wages: null });
+    const a = migrate(current)!;
+    expect(decodeAnalysis(encodeAnalysis(a))).toEqual(a);
+  });
+
+  test('stand-alone direct jobs are continuous when complimentaries reach GGR', async () => {
+    const model = await loadModel('PA');
+    const at = (food: number) => computeScenario({
+      ...defaultAnalysis(), state: 'Pennsylvania', propertyType: '713210',
+      revenue: { gaming: 300, food: 20, lodging: null, other: 5, total: null }, comps: { food, lodging: null, other: null },
+    }, model)!;
+    const below = at(299.999), atLimit = at(300), above = at(400);
+    expect(atLimit.totals.jobs.direct).toBeCloseTo(below.totals.jobs.direct, 1);
+    expect(above.totals.jobs.direct).toBeCloseTo(atLimit.totals.jobs.direct, 9);
+    expect(atLimit.streams.some(s => s.key === 'gaming')).toBe(false);
+    expect(atLimit.totals.jobs.direct).toBeCloseTo(944.8552, 3);
+    expect(atLimit.gamingAccounts).toBeNull();
+    expect(atLimit.gamingTax!.amount).toBeCloseTo(below.gamingTax!.amount, 12);
+  });
+
+  test('observed zero direct jobs keep per-worker income taxes for every round', async () => {
+    const model = await loadModel('NJ');
+    const a: Analysis = {
+      ...defaultAnalysis(), state: 'New Jersey', propertyType: 'ONLINE_CASINO',
+      revenue: { gaming: 100, food: null, lodging: null, other: null, total: null },
+    };
+    for (const gaming of [{ jobs: 0, wages: null }, { jobs: 0, wages: 5 }, { jobs: 0, wages: 0 }, { jobs: null, wages: 0 }]) {
+      const r = computeScenario({ ...a, known: { ...a.known, gaming } }, model)!;
+      expect(r.fiscal.incomeTaxMethod).toBe('per_worker');
+      const keys = r.fiscal.lines.map((l) => l.key);
+      expect(keys).toContain('income_federal');
+      expect(keys).not.toContain('income_combined');
+      // Every tax is in one of the two level subtotals.
+      const t = r.fiscal.totals;
+      expect(t.federal.total + t.stateLocal.total).toBeCloseTo(t.all.total, 9);
+      const inc = r.fiscal.lines.filter((l) => l.key.startsWith('income_')).reduce((s, l) => s + l.total, 0);
+      const byRound = (['direct', 'indirect', 'induced'] as const).reduce((s, e) => s + r.fiscal.basis.effects[e].income.total, 0);
+      expect(inc).toBeCloseTo(byRound, 9);
+    }
+  });
+
+  test('a stand-alone gaming stream at the comps limit keeps observed jobs and wages', async () => {
+    const model = await loadModel('PA');
+    const at = (food: number, gaming: { jobs: number | null; wages: number | null }) => computeScenario({
+      ...defaultAnalysis(), state: 'Pennsylvania', propertyType: '713210',
+      revenue: { gaming: 300, food: 20, lodging: null, other: 5, total: null }, comps: { food, lodging: null, other: null },
+      known: { ...defaultAnalysis().known, gaming },
+    }, model)!;
+    const g = (r: ReturnType<typeof at>) => r.streams.find((s) => s.key === 'gaming')!.impact;
+    expect(g(at(300, { jobs: 500, wages: null })).jobs.direct).toBe(500);
+    for (const jobs of [0, 500]) {
+      const known = { jobs, wages: null };
+      expect(at(300, known).totals.jobs.direct).toBeCloseTo(at(0, known).totals.jobs.direct, 9);
+    }
+    // Observed wages at zero output still drive induced effects through household income.
+    const w = g(at(300, { jobs: null, wages: 20 }));
+    const wBelow = g(at(299.999, { jobs: null, wages: 20 }));
+    expect(w.compensation.induced).toBeGreaterThan(0);
+    expect(w.compensation.induced).toBeCloseTo(wBelow.compensation.induced, 3);
+    expect(w.jobs.induced).toBeCloseTo(wBelow.jobs.induced, 2);
+    // No gaming-tax adjustment of labor income that the stream does not have.
+    const r = at(300, { jobs: null, wages: null });
+    expect(r.streams.some(s => s.key === 'gaming')).toBe(false);
+    expect(r.payrollAdjustment).toBeNull();
+  });
+
+  test('a tribal stand-alone casino at the comps limit has no empty gaming stream', async () => {
+    const model = await loadModel('PA');
+    const a: Analysis = {
+      ...defaultAnalysis(), state: 'Pennsylvania', propertyType: '713210', ownership: 'tribal',
+      revenue: { gaming: 300, food: 20, lodging: null, other: 5, total: null }, comps: { food: 300, lodging: null, other: null },
+    };
+    expect(computeScenario(a, model)!.streams.map((s) => s.key)).not.toContain('gaming');
+    // Observed gaming jobs keep the stream.
+    const seen = computeScenario({ ...a, known: { ...a.known, gaming: { jobs: 400, wages: null } } }, model)!;
+    expect(seen.streams.find((s) => s.key === 'gaming')!.impact.jobs.direct).toBe(400);
+    // Without the national rate (the coefficient option), a commercial casino has no empty stream either.
+    const coef = computeScenario({ ...a, ownership: 'commercial' }, model, { directJobs: 'coefficient' })!;
+    expect(coef.streams.map((s) => s.key)).not.toContain('gaming');
+  });
+
+  test('any property type at the comps limit keeps observed gaming values, and only those', async () => {
+    const model = await loadModel('PA');
+    for (const propertyType of ['721120', '713290', '722410'] as const) {
+      const a: Analysis = {
+        ...defaultAnalysis(), state: 'Pennsylvania', propertyType,
+        revenue: { gaming: 300, food: 20, lodging: null, other: null, total: null }, comps: { food: 300, lodging: null, other: null },
+      };
+      expect(computeScenario(a, model)!.streams.map((s) => s.key)).not.toContain('gaming');
+      const r = computeScenario({ ...a, known: { ...a.known, gaming: { jobs: 500, wages: 20 } } }, model)!;
+      const g = r.streams.find((s) => s.key === 'gaming')!.impact;
+      expect(g.jobs.direct).toBe(500);
+      expect(g.cashWages.direct).toBe(20);
+      expect(g.compensation.induced).toBeGreaterThan(0);
+    }
+    // A zero-output stream with no direct jobs gets no jobs range.
+    const w = computeScenario({
+      ...defaultAnalysis(), state: 'Pennsylvania', propertyType: '713210',
+      revenue: { gaming: 300, food: 20, lodging: null, other: null, total: null }, comps: { food: 300, lodging: null, other: null },
+      known: { ...defaultAnalysis().known, gaming: { jobs: null, wages: 20 } },
+    }, model, { directJobs: 'coefficient' })!;
+    const gw = w.streams.find((s) => s.key === 'gaming')!.impact;
+    expect(gw.jobs.direct).toBe(0);
+    expect(gw.jobsRange).toBeNull();
+  });
+
+  test('income tax is kept when the per-worker rounds owe none', () => {
+    const data = fiscalDataFor('Nevada');
+    const z = { direct: 0, indirect: 0, induced: 0, total: 0 };
+    const f = buildFiscal({
+      cashWages: { direct: 5, indirect: 1, induced: 0, total: 6 },
+      jobs: { direct: 0, indirect: 100, induced: 0, total: 100 },
+      topi: z,
+    }, data);
+    const direct = f.basis.effects.direct.income.total;
+    expect(direct).toBeGreaterThan(0);
+    const inc = f.lines.filter((l) => l.key.startsWith('income_')).reduce((s, l) => s + l.total, 0);
+    expect(inc).toBeCloseTo(direct + f.basis.effects.indirect.income.total, 12);
+    expect(f.incomeTaxMethod).toBe('bea_ratio');
+  });
+
+  test('construction alone is a result', async () => {
+    const model = await nv();
+    const a: Analysis = {
+      ...defaultAnalysis(), revenue: { gaming: null, food: null, lodging: null, other: null, total: null },
+      construction: { enabled: true, cost: 100, localShare: 60, years: 2 },
+    };
+    const r = computeScenario(a, model)!;
+    expect(r.streams).toEqual([]);
+    expect(r.totals.jobs.total).toBe(0);
+    expect(r.construction!.localSpend).toBe(60);
+    const withOps = computeScenario({ ...a, revenue: { ...defaultAnalysis().revenue } }, model)!;
+    expect(r.construction!.impact.jobs.total).toBeCloseTo(withOps.construction!.impact.jobs.total, 9);
+    expect(computeScenario({ ...a, construction: { ...a.construction, enabled: false } }, model)).toBeNull();
+    // Sensitivity sweeps are of operating impacts, which it does not have.
+    expect(sweepGgr(a, model)).toEqual([]);
   });
 });

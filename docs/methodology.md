@@ -47,9 +47,9 @@ The household row is employee compensation per dollar of output (V001 ÷ g). Hou
 
 - c = 0.902, personal consumption expenditures ÷ disposable personal income, 2023 (BEA NIPA Table 2.1 via FRED).
 - b = 0.806, cash wages per dollar of compensation for all private industries (Section 3.3).
-- W = the state's average 2023 QCEW private wage. The taxes at W come from the calculator's own payroll and income tax rules (Section 3.2), so the household closure spends only the income that remains after the taxes that the fiscal estimates count. Compensation enters personal income less contributions for government social insurance, and disposable income less personal current taxes.
+- W is the average wage across the QCEW satellite input, including its public administration proxies. The wage conversion factor b represents private industry.
 
-θ is 0.64 to 0.73 across states (median 0.70); about 70% of household spending goes to in-state suppliers. The Sensitivity view shows results with a low θ (c = 0.819, the lowest annual ratio since 2000, in 2020) and a high θ (c = 1, all disposable income spent).
+The 50-state mean of θ is 0.695. The closure preserves net in-state PCE divided by all-origin PCE. It removes the external adjustment Other before make-table allocation and scales the remaining local basket, including Used, to the original net amount. This is a modeling choice. The low and high cases vary the share of disposable income spent from 0.819 to 1.
 
 Before October 2026 the household column was in-state PCE ÷ total compensation. That spent a median of $0.90 in the state per $1 of compensation (up to $1.20 in Florida), because it attributed consumption financed by transfers and property income to wages. With θ, the median is $0.48. Type II output and value-added multipliers for 713, 721 and 722 are about 20% lower, Type II jobs 12–16% lower; Type I multipliers do not change. Against BEA RIMS II multipliers for four non-gaming industries, the earlier closure gave induced output per dollar of supplier-round labor income about 45% above RIMS II and the new closure about 35% below it, and Type II output multipliers of 0.99 and 0.82 times RIMS II (medians). RIMS II's location-quotient regionalization also keeps more supplier and household purchases in the state.
 
@@ -97,11 +97,11 @@ Deflator = CPI_2023 / CPI_analysis_year
 Jobs = (Output_or_GDP_in_analysis_year_dollars × Deflator) × Employment_Coefficient
 ```
 
-This conversion affects the employment estimate only; it does not change any displayed dollar figure.
+CPI conversion changes job and FTE counts. Those counts affect pay per worker, income taxes and payroll caps. Other dollar flows retain the selected dollar basis.
 
 The **analysis year** is the dollar year of the revenue inputs and is an explicit input (Annual revenue → Dollar year of revenue), defaulting to the latest year with a complete BLS CPI-U annual average (currently 2025). It is not taken from the browser clock, so a 2024 revenue figure entered in 2026 is deflated from 2024 dollars. The CPI table uses official BLS calendar-year annual averages.
 
-The production structure remains a deliberate hybrid: the make/use matrices and household closure use 2019 relationships to avoid pandemic distortion, while the employment satellite uses internally consistent 2023 numerator and denominator data. This preserves the stated COVID rationale without interpreting nominal industry growth as a change in labor intensity.
+Production and PCE composition use 2019 tables. The spending propensity, wage basis and employment satellite use 2023 inputs with the fiscal assumptions in Section 3.
 
 ### 2.5 Gambling-Specific Adjustments
 
@@ -120,9 +120,9 @@ The IO tables contain only the blended sector 713 (Amusement, Gambling, and Recr
 | Supplier compensation increment | 1.047 |
 | Supplier TOPI increment | 0.940 |
 
-These ratios adapt StateIO 713 direct and incremental Type I effects. Because USEEIO is an open Type I model, the same documented supplier-side ratios scale the StateIO induced increments. Supplier and induced job intensity is not multiplied by the casino operator's direct labor ratio. The former competing legacy calibration has been removed.
+The national increments describe suppliers. For open inverse L, local household basket h and compensation row c, one dollar of initial Type I income generates Lh / (1 − cLh) of induced output. Each industry’s satellites convert that output into the other metrics.
 
-In the engine, the gambling activity is the state's 713 response with each metric's direct effect and supplier and induced increments scaled by these ratios (`webapp/src/engine/profiles.ts`). Supplier and induced jobs scale with value added, because jobs per dollar of supplier or induced GDP stay at the 713 values. The industry distribution of gambling supplier and induced effects is therefore that of 713.
+Every induced increment scales by the profiled direct plus supplier compensation divided by its parent counterpart. Online adjustments compound with gambling adjustments. Payroll overrides and the labor tax factor then rescale induced effects by the final change in Type I compensation.
 
 ### 2.6 Validation of Direct Jobs and Predictive Ranges
 
@@ -136,17 +136,17 @@ Direct jobs are the one employment quantity with an observed, non-circular bench
 
 **National rate for direct gaming jobs (November 2026).** The absence of average bias hid two problems. Across 21 gaming-stream cells in 15 states with commercial casinos, the state gambling coefficient has no correlation with observed jobs per revenue dollar (r = −0.08). And observed jobs per revenue dollar fall as the gaming tax rate rises, at about the same rate as the payroll share (Section 2.7), while the coefficient does not. The coefficient was therefore too high in high-tax states (model ÷ Census of 1.5 for Pennsylvania) and too low in low-tax states (0.62 to 0.66 for Nevada and New Jersey).
 
-For the gaming stream of commercial stand-alone casinos (713210) and casino hotels (721120), GEMS replaces the state coefficient with a national rate (`webapp/src/data/directJobsRate.json`; `directJobsRate` in `webapp/src/engine/scenario.ts`):
+For commercial stand-alone casinos use all receipts once. For casino hotels use gaming receipts in department mode or all receipts with a separately estimated intercept in total mode.
 
 ```text
-direct gaming jobs per $1M of revenue (2023 dollars) = 4.57 × exp(−0.992 × τ)
+direct jobs per $1M (2023 dollars) = level × exp(−0.9924 × τ), level 5.1963 for hotel totals and 4.5686 otherwise
 ```
 
 - τ is the same effective gaming tax rate as in Section 2.7.
 - Estimation: log(observed jobs per $1M) on τ, standard errors clustered by state; slope 0.992 (SE 0.42, p = 0.034), level 4.57 (SE of the log 0.11). The cells are stand-alone casinos (employees ÷ receipts, 8 states) and casino hotels (employees less modeled non-gaming jobs, per dollar of gaming receipts from the Census product lines, 13 states). Stand-alone casinos alone give 4.80 × exp(−1.06 τ) (slope SE 0.21).
 - Leave-one-state-out mean absolute log error: state coefficient 0.236; state coefficient with a tax factor exp(−bτ) 0.251; national constant 0.185; national rate 0.169. A tax factor on the state coefficient, the form used for compensation, does not help, because the state coefficient is the larger source of error.
-- The rate changes direct jobs and direct estimated FTEs of the gaming stream (FTEs keep the FTE-per-job ratio of the sector). Compensation, value added and supplier and induced effects do not change. User-entered jobs replace the rate.
-- With the rate, the casino-hotel department-mode test (17 states) gives a geometric-mean ratio of 1.06 and an aggregate ratio of 1.02 (1.08 and 0.97 with the state coefficient), and the mean absolute log error falls from 0.21 to 0.16. Thirteen of these states are in the estimation sample.
+- Observations replace corresponding estimates, including explicit zeros. Total mode accepts separate property-wide observations only. Existing departmental observations remain available on switching back. Jobs alone affect caps and average wages. Zero jobs imply zero wages unless explicitly overridden.
+- Hotel gaming cells subtract modeled non-gaming jobs. This construction cannot validate gaming employment separately. Excluding each test state, the pooled model with department coefficients had 0.153 mean absolute log error on total employment in the 13 commercial hotel cells. Hotel total mode fits the intercept to 15 hotel totals holding the common slope fixed. Validation excludes the target state from both fits. These checks use the same Census vintage.
 - Not applied to slot parlors and bingo halls (the rate does not lower their error; the industry is heterogeneous), bars with slots, tribal properties (outside the sample) or online operators. These keep the state coefficient.
 
 Limits of the rate:
@@ -154,7 +154,7 @@ Limits of the rate:
 - For the casino-hotel cells alone the slope is not significant (p = 0.18) and the rate is not better than a national constant; the result rests mostly on the eight stand-alone cells. The casino-hotel cells also depend on the lodging, food and other coefficients of the model.
 - The rate is linear in revenue. The Nevada Gaming Abstract for fiscal year 2025 shows 4.6 jobs per $1M of total revenue (2023 dollars) at casinos with rooms and gaming revenue of $72M or more, against 7.8 to 8.6 in the smaller classes. The model is therefore closest for large properties and too low for small ones. In the same data the Nevada lodging coefficient (5.04) is above the 3.5 observed for the largest class, and the coefficient for other revenue (1.70) is below the 3.9 observed.
 - GGR includes the retail value of complimentaries. In Nevada, complimentaries are 28% of gross gaming win. Do not take them out of GGR by hand: the gaming tax is levied on GGR, so a net figure understates it. Enter GGR and the comped value by receiving department (Section 2.8). For a casino hotel the rate then applies to the gaming stream's output, GGR less the comps; for a stand-alone casino it applies to all of GGR (the next item gives the reason). Both use the effective tax rate on GGR. If the comped value is unknown, leave the fields blank: the rate then applies to all of GGR, so for a casino hotel direct gaming jobs are higher by the rate times the comped value, and the departments that provide the comps get no jobs for it. In either case, enter only the cash revenue of the lodging, food and other departments. Department revenue that includes complimentaries, entered with GGR, counts that revenue two times.
-- The rate was estimated on 2022 Economic Census receipts, and the two kinds of cell treat complimentaries differently. **Casino hotels:** the gaming product lines are mostly net of complimentaries. The Census Bureau's 2022 Service Annual Survey form for accommodation tells casino hotels to report sales net of promotional allowances, and Nevada's Census casino-hotel gaming receipts ($10.84B) are much nearer the Nevada Gaming Abstract's gaming revenue after complimentaries ($9.83B, casinos with rooms, mean of fiscal 2022 and 2023) than its gross win ($13.43B), while total receipts agree ($27.33B and $27.23B). Applying the rate to GGR less the comps is therefore the better approximation for casino hotels. It is not exact: Mississippi's Census casino-hotel gaming receipts are 93% of the regulator's gross gaming revenue. **Stand-alone casinos:** the cell is employees ÷ total receipts. Complimentaries move between departments and largely cancel in the total, so that denominator behaves like gross win plus cash sales of the other departments. With comps entered, the model therefore applies the rate for a stand-alone casino to all of GGR, while the gaming stream's output, value added, compensation and supplier and induced effects use GGR less the comps. The receiving departments also get jobs for the comped value at their own coefficients, so total direct jobs of a stand-alone casino rise slightly when comps are entered. The Economic Census forms and instruction sheets do not say how to report complimentaries; the above rests on the survey instruction and on the comparisons with regulator figures (2022 Economic Census tables EC2272BASIC and EC2200NAPCSINDPRD; Nevada Gaming Abstract, fiscal 2022 and 2023; Mississippi Gaming Commission, 2022).
+- Stand-alone observations measure all employment per dollar of all receipts. The national rate therefore applies to every revenue stream once. Department allocations are proportional to revenue after comps (before comps when any department reports jobs, so that internal transfers cannot create additional workers) and should not be interpreted as measured staffing. Comps reallocate that revenue. For hotels only, the gaming rate applies to GGR less comps and separate sector rates apply to other departments.
 
 For land-based commercial casinos GEMS reports a **90% predictive range** for direct and total jobs. The range is the 5th–95th percentile of a lognormal fitted to the log errors across states:
 
@@ -162,15 +162,15 @@ For land-based commercial casinos GEMS reports a **90% predictive range** for di
 |---|---:|---:|---|---|
 | Gaming department (national rate) | 21 | 1.00 | 0.67–1.48 | leave-one-state-out |
 | Stand-alone casino, total revenue (national rate) | 8 | 0.97 | 0.87–1.21 | leave-one-state-out |
-| Casino hotel, total revenue (national rate on all receipts) | 15 | 0.88 | 0.87–1.49 | in-sample; includes the bias |
+| Casino hotel, total revenue | 15 | 0.998 | 0.735–1.366 | leave-one-state-out, slope and intercept |
 | Slot parlor / other gambling (713290, state coefficient) | 22 | 1.06 (p = 0.65) | 0.33–2.70 | `jobsRange.json` |
 
 Scope and assumptions:
 
-- In total mode, the selected property type's range applies. In department mode, only the gaming stream carries a range: the gaming-department range (the slot-parlor range for slot parlors).
+- Stand-alone modeled departments share one common all-receipts error factor. Hotel department mode uses the pooled gaming proxy only on gaming. The slot-parlor range applies to its gaming stream or total.
 - The stand-alone range rests on eight cells and is narrow; treat it as a lower limit of the uncertainty.
 - No range is shown in these cases:
-  - Bars/restaurants with slots in total mode: there is no gaming-tavern benchmark.
+  - Bars or restaurants with slots in either mode.
   - Tribal properties: the Economic Census excludes most tribal casinos, and BEA records tribal gaming as a government enterprise.
   - Online operations.
   - User-entered jobs.
@@ -192,13 +192,13 @@ adjusted direct compensation = model direct compensation × exp(−b τ)
 
 - b = 0.916 (SE 0.333; 95% CI 0.22–1.61; p = 0.012) is the slope of a regression of log(model / observed payroll share of revenue) on τ.
 - The sample is 23 Economic Census cells of stand-alone casinos and casino hotels in states with commercial casinos, each with at least 50 employees.
-- The intercept (−0.024, p = 0.81) is not different from zero. The adjustment is therefore anchored at τ = 0, where the coefficient is unbiased.
-- In leave-one-out prediction, the mean absolute log error of the payroll share falls from 0.26 to 0.147.
+- The fitted intercept is −0.024 (p = 0.81). The operational adjustment retains the unrestricted slope and sets the intercept to zero as a scenario assumption.
+- Leaving all observations of each test state out, mean absolute log error falls from 0.260 to 0.1505.
 - Values: `webapp/src/data/payrollAdjustment.json`.
 
 Application:
 
-- τ is the effective rate the analysis applies to gaming revenue: the computed statutory or custom rate when GGR is entered, otherwise the state's blended effective rate. Tribal compact revenue shares are treated the same way, although tribal casinos are outside the estimation sample.
+- Commercial 713210 and 721120 labor estimates use the blended state rate in both modes, matching the estimation covariate. Custom rates override it as a scenario assumption. Other land-based types use the computed rate where available. Tribal compact rates are user supplied. Cross-state estimates do not identify within-state causal effects.
 - Direct value added does not change. Direct jobs of commercial casinos fall with the tax rate through the national rate of Section 2.6, not through this adjustment.
 - Direct value added and supplier purchases per revenue dollar are national values. At a high gaming tax rate, direct labor income, the gaming tax and other direct taxes together can be more than direct value added (at default inputs: Maryland, Pennsylvania, Rhode Island and West Virginia). Direct GDP is then possibly too low and supplier effects possibly too high. The calculator shows a note when this occurs (`gamingAccounts` in `webapp/src/engine/scenario.ts`); it does not change the estimates.
 - Lower direct compensation lowers cash wages and the payroll and income taxes based on them.
@@ -227,7 +227,7 @@ department d output      = cash revenue of d + comped value of d
 gaming tax               = statutory schedule applied to GGR (unchanged)
 ```
 
-Total revenue does not change. Only its split between the gambling coefficients and the food, lodging and other coefficients changes. The gaming tax still replaces the gaming share of the gaming stream's direct TOPI (Section 3.1), and that TOPI is now computed on the smaller gaming output. The gaming-tax adjustment of direct compensation (Section 2.7) still uses the effective rate on GGR. The national rate for direct gaming jobs (Section 2.6) also uses the effective rate on GGR. For commercial casino hotels it applies to the smaller gaming output; for commercial stand-alone casinos it applies to all of GGR, because that rate was estimated on total receipts, which behave like gross win. The implied surplus of the gaming accounts compares value added on the net gaming output with the tax on GGR.
+Comps conserve property revenue. Statutory tax uses gross GGR. Gaming output, supplier purchases and production taxes use the net gaming stream. Section 2.6 describes the different employment bases. The gaming accounts show implied surplus without inventing a replacement VA coefficient.
 
 The input applies only to land-based revenue entered by department. If the comps entered exceed GGR, they are scaled down to GGR. When the fields are blank, results are identical to an analysis without the input. The Revenue Forecaster sends archetype-based estimates (`compFood`, `compLodging`, `compOther`).
 
@@ -259,16 +259,16 @@ The statutory gaming tax uses state schedules in `webapp/src/data/gamingTaxRates
 - a flat add-on on top of any schedule (`additionalRate`, e.g. Detroit's city wagering tax)
 - handle-based taxes (`handleRate` with a stated hold)
 
-Twenty-eight states were re-verified against statutes and regulator reports in October 2026; those entries record `lastVerified` and `sources` (`scripts/apply_verified_gaming_tax_2026.py`). The gaming tax requires an explicit gaming-revenue input: land-based total operating revenue is never treated as GGR.
+Commercial gaming tax requires GGR. Total-only land inputs exclude statutory gaming tax. MA slot parlors assume Category 2 and IL gaming bars assume VGTs. Detroit’s $4M land fee floor and commercial online casino service fee are included. IL mobile wager tax uses millions of bets. Enter authorized handle for 0.25% federal excise. TN defaults to 9.5% hold. Custom state rates replace all state add-ons. County-specific charges can remain outside scope.
 
 **Tribal properties** pay compact revenue sharing rather than state gaming taxes and are largely exempt from state and local taxes on trust land. For them, the gaming stream's direct TOPI is replaced entirely by the revenue share entered as the custom rate.
 
 ### 3.2 Payroll and household income taxes
 
 - **Payroll taxes** are applied per job:
-  - **Federal:** employer and employee FICA Social Security (6.2% each, to the wage cap) and Medicare (1.45% each), and FUTA. The employee halves are withheld from wages and are federal revenue; they were left out before October 2026.
+  - Federal payroll includes both ordinary FICA halves, employee Additional Medicare withholding above $200,000 and FUTA.
   - **State:** SUTA (unemployment insurance), plus employer SDI and PFML where they exist. Employee SDI and paid-leave contributions are not included.
-- **Household income taxes** are calculated per worker. The average wage per job for each effect is taxed as the income of a single filer with no dependents, using 2025 federal and state schedules plus a typical local wage-tax rate where local income taxes are common.
+- Payroll caps and income brackets apply separately to each direct department’s average pay, then to supplier and induced averages. Income taxes use single filers without dependents and 2025 schedules plus typical local rates.
   - The federal standard deduction is $15,750, under P.L. 119-21.
   - State schedules include phase-outs, recaptures and federal-tax deductions.
   - Tables by wage level are generated by `scripts/build_income_tax_tables.py` from the verified parameter file `data/income_tax_parameters_2025.json` (1,337 self-checks).
@@ -327,7 +327,7 @@ Legacy land-based total operating revenue is not treated as GGR for the statutor
 - Employment uses 2023 jobs/output and jobs/value-added satellites with a retained 2019 interindustry structure; it is a deliberate structural hybrid, not a mixed numerator/denominator coefficient.
 - The national gambling ratios, employment coefficients, exported state tables, and offline integrity tests are versioned and reproducible. Script 08a downloads or reads the official BLS 2023 annual singlefile through `GEMS_QCEW_SINGLEFILE_ZIP` and uses exact, versioned StateIO mappings.
 - QCEW has no compatible employment measure for StateIO's synthetic owner-occupied housing and government-enterprise sectors. `HS`, `GFE`, and `GSLE` therefore use explicit zero satellite coefficients rather than average-sector imputations; public-administration sectors use disclosed ownership proxies.
-- Online multipliers are approximations. Direct online labor intensity may be adjusted from operator data, but supplier and induced job intensities should reflect the industries where those effects occur rather than inherit the direct operator ratio.
+- Online production equals market GGR times the user-selected local share. The 100% default is a full-local scenario. At zero, only applicable market taxes remain. Corporate headcounts cannot identify state staffing.
 - State-level analysis captures only impacts within the state boundary; spending that leaks to other states is excluded.
 - The model is appropriate for policy analysis, planning, and comparative assessment. It is **not** appropriate for precise forecasting, investment decisions without professional advice, or legal proceedings.
 - IO models assume fixed production technology and no supply constraints; very large projects may alter local economic structure in ways the model does not capture.

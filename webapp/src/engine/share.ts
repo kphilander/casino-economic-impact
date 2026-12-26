@@ -33,6 +33,14 @@ export function migrate(raw: unknown): Analysis | null {
   for (const d of DEPARTMENTS) {
     known[d] = { jobs: num(legacy ? kd[d]?.emp : kd[d]?.jobs), wages: num(kd[d]?.wages) };
   }
+  if (!legacy && kd.total) {
+    known.total = { jobs: num(kd.total.jobs), wages: num(kd.total.wages) };
+  } else if (o.inputMode === 'total') {
+    // Links saved before December 2026 entered whole-property observations in
+    // the department fields, which total mode added (a zero sum meant none).
+    const sum = (k: 'jobs' | 'wages') => DEPARTMENTS.reduce((t, d) => t + Math.max(0, known[d][k] ?? 0), 0) || null;
+    known.total = { jobs: sum('jobs'), wages: sum('wages') };
+  }
   const tax = legacy
     ? { customRate: num(o.gamingTaxCustomRate), slotSharePct: num(o.slotRevenuePct) ?? 70 }
     : { customRate: num(o.gamingTax?.customRate), slotSharePct: num(o.gamingTax?.slotSharePct) ?? 70 };
@@ -50,6 +58,8 @@ export function migrate(raw: unknown): Analysis | null {
       other: num(rev.other), total: num(rev.total),
     } as Record<Department | 'total', number | null>,
     known,
+    ...Object.fromEntries(['sportsHandle', 'mobileWagersM', 'onlineLocalPct']
+      .filter(k => o[k] != null).map(k => [k, num(o[k])])),
     gamingTax: tax,
     comps,
     dollarYear: num(legacy ? o.analysisYear : o.dollarYear),

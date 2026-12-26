@@ -15,7 +15,7 @@
   },
   "Illinois": {
     "land": "The wagering tax on AGR is graduated (230 ILCS 10/13(a-5)(1)). Electronic gaming rates are 15%, 22.5%, 27.5%, 32.5%, 37.5%, 45% and 50%. The rate increases at $25M, $50M, $75M, $100M, $150M and $200M. Table games pay 15% to $25M and 20% above.",
-    "sportsBetting": "From July 1, 2024, AGR has graduated rates (230 ILCS 45/25-90(d)). Rates are 20% to $30M, 25% for $30-50M, 30% for $50-100M, 35% for $100-200M and 40% above $200M. Online and in-person revenue use separate tiers. Cook County wagers also pay 2%. From July 1, 2025, online wagers also pay $0.25 each for the first 20M wagers and $0.50 after that. The model does not include these charges."
+    "sportsBetting": "From July 1, 2024, AGR has graduated rates (230 ILCS 45/25-90(d)). Rates are 20% to $30M, 25% for $30-50M, 30% for $50-100M, 35% for $100-200M and 40% above $200M. Online and in-person revenue use separate tiers. Cook County wagers also pay 2%. From July 1, 2025, online wagers also pay $0.25 each for the first 20M wagers and $0.50 after that. Enter the annual mobile wager count for the wager tax. Cook County charges are excluded."
   },
   "Indiana": {
     "land": "Since FY2022, AGR has a graduated wagering tax (IC 4-33-13-1.5(a)). Rates are 10% to $25M, then 20%, 25%, 30%, 35% and 40% above $600M. Each licensee also pays its own supplemental wagering tax (IC 4-33-12-1.5). In 2025 this rate was about 2.3-3.5%, with a 3.5% cap. The model uses 3%.",
@@ -27,7 +27,7 @@
   },
   "Michigan": {
     "land": "Detroit commercial casinos pay an 8.1% state wagering tax (MCL 432.212(1)) and a 10.9% city wagering tax (9.9% plus 1%). The sum is 19%. They also pay a municipal services fee of 1.25% of AGR or $4M, whichever is greater (MCL 432.213). The total is about 20.25%.",
-    "iGaming": "The tiered tax on adjusted gross receipts is 20-28%. Most major operators are in the 28% bracket.",
+    "iGaming": "Commercial operators also pay the 1.25% municipal fee. The tiered tax on adjusted gross receipts is 20-28%. Most major operators are in the 28% bracket.",
     "sportsBetting": "Sports betting pays 8.4% of GGR. It is one of the lowest rates. The law allows promotional deductions."
   },
   "Mississippi": {

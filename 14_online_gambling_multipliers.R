@@ -22,9 +22,9 @@
 #
 # Data Sources:
 #   - DraftKings 2024: 5,100 employees / $4.77B revenue (1.07 emp/$1M rev)
-#   - Rush Street Interactive 2024: ~883 employees / $924M revenue (0.96 emp/$1M rev)
+#   - Rush Street Interactive 2024: ~883 global employees and contractors / $924M revenue (0.96 emp/$1M rev)
 #   - Flutter/FanDuel 2024: 27,345 employees (global) / $14.05B revenue
-#   - Land-based average (AGA 2022): 332K employees / $66B GGR
+#   - Land-based scenario reference: 5 jobs/$M, not a measured state staffing rate
 #   - Gambling multipliers from 12_gambling_specific_data.R
 #
 # NOTE: BetMGM excluded from employment calculations. As a JV between
@@ -56,7 +56,7 @@ ONLINE_ADJUSTMENT_FACTORS <- list(
   topi_coef_ratio = 1.0,      # Online TOPI coef / Gambling TOPI coef
                                # Similar production tax treatment
 
-  # Multiplier ratios (applied to indirect/induced portions)
+  # Multiplier ratios (applied to supplier increments)
   output_mult_ratio = 0.85,   # Lower output multiplier - online supply chains
                                # are more geographically diffuse (tech, cloud)
 
@@ -143,15 +143,12 @@ online_multipliers <- gambling_mult %>%
     Type_I_Tax = Direct_Tax_Coef + (Parent_Type_I_Tax - Parent_Direct_Tax_Coef) *
       ONLINE_ADJUSTMENT_FACTORS$topi_mult_ratio,
 
-    # Adjust Type II multipliers (direct + indirect + induced)
-    Type_II_Output = Type_I_Output + (Type_II_Output - Parent_Type_I_Output) *
-      ONLINE_ADJUSTMENT_FACTORS$output_mult_ratio,
-    Type_II_VA = Type_I_VA + (Type_II_VA - Parent_Type_I_VA) *
-      ONLINE_ADJUSTMENT_FACTORS$va_mult_ratio,
-    Type_II_Wage = Type_I_Wage + (Type_II_Wage - Parent_Type_I_Wage) *
-      ONLINE_ADJUSTMENT_FACTORS$wage_mult_ratio,
-    Type_II_Tax = Type_I_Tax + (Type_II_Tax - Parent_Type_I_Tax) *
-      ONLINE_ADJUSTMENT_FACTORS$topi_mult_ratio,
+    # Same household technology. All induced effects change with Type I compensation.
+    Parent_Income_Scale = Type_I_Wage / Parent_Type_I_Wage,
+    Type_II_Output = Type_I_Output + (Type_II_Output - Parent_Type_I_Output) * Parent_Income_Scale,
+    Type_II_VA = Type_I_VA + (Type_II_VA - Parent_Type_I_VA) * Parent_Income_Scale,
+    Type_II_Wage = Type_I_Wage + (Type_II_Wage - Parent_Type_I_Wage) * Parent_Income_Scale,
+    Type_II_Tax = Type_I_Tax + (Type_II_Tax - Parent_Type_I_Tax) * Parent_Income_Scale,
 
     # Adjust only the online operator's direct labor intensity. Indirect and
     # induced coefficients describe supplier and household-spending industries,

@@ -64,10 +64,10 @@ const ROWS: { m: Metric; label: string; digits: number }[] = [
 function profileSentence(s: Stream): string | null {
   const g = NATIONAL.gambling;
   const o = NATIONAL.online;
-  const gamb = `Gambling (7132) coefficients start from the response of the state industry 713 (amusement, gambling and recreation). The model multiplies this response by national USEEIO 713200 ratios. For direct effects, the ratios are: GDP ×${coef(g.direct.va)}, labor income ×${coef(g.direct.compensation)}, taxes on production ×${coef(g.direct.topi)}, jobs ×${coef(g.direct.jobs)}. For supplier and induced effects, they are: output ×${coef(g.increment.output)}; GDP, jobs and FTEs ×${coef(g.increment.va)}; labor income ×${coef(g.increment.compensation)}.`;
+  const gamb = `Gambling (7132) coefficients start from the response of the state industry 713 (amusement, gambling and recreation). The model multiplies this response by national USEEIO 713200 ratios. For direct effects, the ratios are: GDP ×${coef(g.direct.va)}, labor income ×${coef(g.direct.compensation)}, taxes on production ×${coef(g.direct.topi)}, jobs ×${coef(g.direct.jobs)}. For supplier effects, they are: output ×${coef(g.increment.output)}; GDP, jobs and FTEs ×${coef(g.increment.va)}; labor income ×${coef(g.increment.compensation)}. Induced effects scale with total direct and supplier compensation.`;
   if (s.activity === 'gambling') return gamb;
   if (s.activity === 'online') {
-    return `${gamb} Online coefficients then use operator ratios. Direct effects: GDP ×${coef(o.direct.va, 2)}, labor income ×${coef(o.direct.compensation, 2)}, jobs ×${coef(o.direct.jobsPerVa * o.direct.va, 3)}. Supplier and induced effects: output and GDP ×${coef(o.increment.va, 2)}, labor income ×${coef(o.increment.compensation, 2)}. Direct FTEs use the FTE/job ratio of computer systems design (5415).`;
+    return `${gamb} Online coefficients then use operator ratios. Direct effects: GDP ×${coef(o.direct.va, 2)}, labor income ×${coef(o.direct.compensation, 2)}, jobs ×${coef(o.direct.jobsPerVa * o.direct.va, 3)}. Supplier effects: output and GDP ×${coef(o.increment.va, 2)}, labor income ×${coef(o.increment.compensation, 2)}. Direct FTEs use the FTE/job ratio of computer systems design (5415).`;
   }
   return null;
 }
@@ -76,6 +76,21 @@ function StreamTrace({ r, s }: { r: ScenarioResult; s: Stream }) {
   const imp = s.impact;
   const b = imp.basis;
   const pm = b.perMillion;
+  if (!(b.revenue > 0)) {
+    // Complimentaries equal or exceed GGR: the stream has no output, so no
+    // value is revenue x coefficient.
+    return (
+      <p className="table-title">
+        {s.label}: no output, because the complimentaries equal or exceed GGR. Direct jobs are{' '}
+        {imp.sources.jobs === 'user' ? 'observed'
+          : imp.sources.jobs === 'rate' && b.directJobsRevenue === 0 ? 'zero, because no receipts remain in this department'
+          : imp.sources.jobs === 'rate' ? <>the national rate on all of GGR ({money(b.directJobsRevenue)} × {coef(b.deflator, 4)} × {coef(b.directJobsPerMillion ?? 0, 2)} per $1M)</>
+            : 'zero, because the stream has no output and no national rate applies'}:{' '}
+        {jobs(imp.jobs.direct)}. Direct labor income is {imp.sources.compensation === 'user' ? 'observed' : 'zero'}: {money(imp.compensation.direct)}.
+        {' '}Induced effects follow that labor income: {jobs(imp.jobs.induced)} jobs and {money(imp.gdp.induced)} of GDP.
+      </p>
+    );
+  }
   const act = ACTIVITIES[s.activity];
   const applied = (m: Metric, e: Effect) => {
     let v = pm[m][e];
@@ -90,10 +105,8 @@ function StreamTrace({ r, s }: { r: ScenarioResult; s: Stream }) {
     || (e === 'induced' && imp.inducedScale !== 1)
     || ((m === 'jobs' || m === 'fte') && e === 'direct' && imp.sources.jobs !== 'model');
   const rev2023 = b.revenue * b.deflator;
-  // The national rate can apply to a different base: all of GGR for a
-  // stand-alone casino with complimentaries.
   const rateRev2023 = b.directJobsRevenue * b.deflator;
-  const rateOnGgr = b.directJobsRevenue !== b.revenue;
+
   const modelTypeI = b.revenue * (pm.compensation.direct + pm.compensation.indirect);
   const typeI = imp.compensation.direct + imp.compensation.indirect;
   const range = b.jobsRangeRatios
@@ -144,10 +157,10 @@ function StreamTrace({ r, s }: { r: ScenarioResult; s: Stream }) {
           {imp.sources.jobs === 'user'
             ? <>Direct jobs are observed: {jobs(b.knownJobs)}. Direct FTEs = {jobs(b.knownJobs)} × {coef(b.directFtePerJob)} FTE per job = {jobs(imp.fte.direct)}.</>
             : imp.sources.jobs === 'rate' && jr
-              ? <>Direct jobs use the national rate for commercial casino gaming, not the state coefficient ({coef(pm.jobs.direct, 2)} per $1M). The rate is
-                {' '}{coef(DIRECT_JOBS_RATE.level, 2)} × exp(−{coef(DIRECT_JOBS_RATE.slope, 3)} × {coef(jr.rate, 4)}) = {coef(jr.perMillion, 2)} jobs per $1M, where {coef(jr.rate, 4)} is
-                {jr.rateSource === 'computed' ? ' the effective gaming tax rate below' : jr.rateSource === 'custom' ? ' the custom rate that you entered' : ' the blended effective rate of the state, because you entered no GGR'}.
-                {rateOnGgr && <>{' '}For a stand-alone casino, the rate applies to all of GGR, not to GGR minus the complimentaries: {money(b.directJobsRevenue)} × {coef(b.deflator, 4)} = {money(rateRev2023)}.</>}
+              ? <>Direct jobs use the fitted rate in place of the state coefficient ({coef(pm.jobs.direct, 2)} per $1M). The rate is
+                {' '}{coef(r.analysis.propertyType === '721120' && r.analysis.inputMode === 'total' ? DIRECT_JOBS_RATE.hotelTotalLevel : DIRECT_JOBS_RATE.level, 4)} × exp(−{coef(DIRECT_JOBS_RATE.slope, 3)} × {coef(jr.rate, 4)}) = {coef(jr.perMillion, 2)} jobs per $1M, where {coef(jr.rate, 4)} is
+                {jr.rateSource === 'computed' ? ' the effective gaming tax rate below' : jr.rateSource === 'custom' ? ' the custom rate that you entered' : ' the state rate used in the Census calibration'}.
+
                 {' '}Direct jobs = {money(rateRev2023)} × {coef(jr.perMillion, 2)} = {jobs(imp.jobs.direct)}. Direct FTEs = {jobs(imp.jobs.direct)} × {coef(b.directFtePerJob)} FTE per job = {jobs(imp.fte.direct)}.
                 The rate comes from 2022 Economic Census jobs per revenue dollar in {DIRECT_JOBS_RATE.n} cells of {DIRECT_JOBS_RATE.states} states (marked *).</>
               : <>Direct jobs = {money(rev2023)} × {coef(pm.jobs.direct, 2)} per $1M = {jobs(imp.jobs.direct)}.</>}
@@ -157,7 +170,7 @@ function StreamTrace({ r, s }: { r: ScenarioResult; s: Stream }) {
           <li>
             <strong>Gaming-tax adjustment.</strong> Direct labor income = {money(b.revenue)} × {coef(pm.compensation.direct)} × exp(−{PAYROLL_ADJUSTMENT.slope} × {coef(r.payrollAdjustment.rate, 4)})
             = {money(imp.compensationAdjustment!.modelDirect)} × {coef(b.compensationFactor)} = {money(imp.compensation.direct)}. The rate is
-            {r.payrollAdjustment.rateSource === 'computed' ? ' the effective gaming tax rate below' : r.payrollAdjustment.rateSource === 'custom' ? ' the custom rate that you entered' : ' the blended effective rate of the state, because you entered no GGR'}.
+            {r.payrollAdjustment.rateSource === 'computed' ? ' the effective gaming tax rate below' : r.payrollAdjustment.rateSource === 'custom' ? ' the custom rate that you entered' : ' the state rate used in the Census calibration'}.
           </li>
         )}
         {imp.sources.compensation === 'user' && (
@@ -193,6 +206,7 @@ function StreamTrace({ r, s }: { r: ScenarioResult; s: Stream }) {
 export function ImpactExplain({ r }: { r: ScenarioResult }) {
   const [k, setK] = useState(0);
   const s = r.streams[Math.min(k, r.streams.length - 1)];
+  if (!s) return null;
   return (
     <Explain>
       <p>Each value in the table is revenue multiplied by a coefficient for the industry that gets the revenue. The table adds the values for all revenue streams.</p>
@@ -212,6 +226,7 @@ export function ImpactExplain({ r }: { r: ScenarioResult }) {
 
 function stepLabel(x: TaxStep): string {
   const band = x.to == null ? (x.from === 0 ? 'all' : `above $${x.from}M`) : `$${x.from}M to $${x.to}M`;
+  if (x.part === 'wagers') return 'Mobile wagers';
   if (x.part === 'addOn') return 'Add-on tax on all GGR';
   if (x.part === 'slots') return `Slots, ${band}`;
   if (x.part === 'tables') return `Table games, ${band}`;
@@ -227,10 +242,10 @@ function GamingTaxSteps({ r }: { r: ScenarioResult }) {
       <h4>{g.tribal ? 'Compact revenue share' : 'Gaming tax'}</h4>
       <div className="table-wrap">
         <table className="coef-table">
-          <thead><tr><th scope="col">Component</th><th scope="col">Taxable GGR</th><th scope="col">Rate</th><th scope="col">Tax</th></tr></thead>
+          <thead><tr><th scope="col">Component</th><th scope="col">Tax base</th><th scope="col">Rate</th><th scope="col">Tax</th></tr></thead>
           <tbody>
             {g.steps.map((x, i) => (
-              <tr key={i}><th scope="row">{stepLabel(x)}</th><td>{money(x.base, 2)}</td><td>{pct(x.rate, 2)}</td><td>{money(x.tax, 2)}</td></tr>
+              <tr key={i}><th scope="row">{stepLabel(x)}</th><td> {x.part === 'wagers' ? x.base + 'M bets' : money(x.base, 2)}</td><td>{x.part === 'wagers' ? '$' + x.rate.toFixed(2) + '/bet' : pct(x.rate, 2)}</td><td>{money(x.tax, 2)}</td></tr>
             ))}
             <tr className="grand"><th scope="row">Total</th><td>{money(g.ggr, 2)}</td><td>{pct(g.effectiveRate, 2)}</td><td>{money(g.amount, 2)}</td></tr>
           </tbody>
@@ -285,7 +300,7 @@ function PayrollAndIncome({ fiscal }: { fiscal: Fiscal }) {
         </table>
       </div>
       {perWorker && (<>
-        <p className="table-title">Household income taxes, for each worker at the average wage</p>
+        <p className="table-title">Household income taxes with weighted per-job averages</p>
         <div className="table-wrap">
           <table className="coef-table">
             <thead>
@@ -300,7 +315,9 @@ function PayrollAndIncome({ fiscal }: { fiscal: Fiscal }) {
                 return (
                   <tr key={e}>
                     <th scope="row">{EFFECT_LABEL[e]}</th>
-                    <td>{usd(x.avgWage)}</td><td>{usd(x.perWorker.federal)}</td><td>{usd(x.perWorker.state + x.perWorker.local)}</td>
+                    {x.method === 'bea_ratio'
+                      ? <td colSpan={3}>BEA ratio (wages but no jobs)</td>
+                      : <><td>{usd(x.avgWage)}</td><td>{usd(x.perWorker.federal)}</td><td>{usd(x.perWorker.state + x.perWorker.local)}</td></>}
                     <td>{money(x.federal, 2)}</td><td>{money(x.stateLocal, 2)}</td>
                   </tr>
                 );
@@ -325,14 +342,19 @@ function PayrollAndIncome({ fiscal }: { fiscal: Fiscal }) {
         </li>
         <li>
           Employee payroll taxes for each job, which the employer withholds from wages: Social Security {pct(fed.fica_ss_rate, 1)} of the wage, to a maximum
-          of {usd(fed.fica_ss_wage_cap)}, and Medicare {pct(fed.fica_medicare_rate, 2)}. They are federal revenue. The model does not include employee SDI or
+          of {usd(fed.fica_ss_wage_cap)}, and Medicare {pct(fed.fica_medicare_rate, 2)} plus 0.9% above $200,000. They are federal revenue. The model does not include employee SDI or
           paid-leave contributions.
         </li>
         {perWorker ? (
           <li>
             Income taxes: the tax on the average wage for a single filer with no dependents, multiplied by jobs. The model uses 2025 federal, state and typical
             local schedules, with the standard deduction and no credits.
+            {EFFECTS.some((e) => b.effects[e].income.method === 'bea_ratio') && <>{' '}A round with wages but no jobs has no average wage. Its income tax is the
+            BEA ratio of personal current taxes to wages for the state ({pct(st?.household_tax_ratio ?? 0, 1)}) × its cash wages, divided between federal and
+            state and local taxes in the proportions of the other rounds.</>}
           </li>
+        ) : fiscal.incomeTaxMethod === 'none' ? (
+          <li>Income taxes: none, because there are no cash wages to tax, or the state has no income-tax data.</li>
         ) : (
           <li>
             Income taxes: the BEA ratio of personal current taxes to wages for the state ({pct(st?.household_tax_ratio ?? 0, 1)}), multiplied by cash wages. This
@@ -367,7 +389,7 @@ export function FiscalExplain({ r }: { r: ScenarioResult }) {
 export function IndustriesExplain({ r, model, top }: { r: ScenarioResult; model: RegionalModel; top: number[] }) {
   const out = r.totals.rippleOutputByIndustry;
   const jobsBy = r.totals.rippleJobsByIndustry;
-  const profiled = r.streams.some((s) => s.activity === 'gambling' || s.activity === 'online');
+  const profiled = r.streams.some((s) => (s.activity === 'gambling' || s.activity === 'online') && s.revenue > 0);
   return (
     <Explain>
       <p>
@@ -389,9 +411,9 @@ export function IndustriesExplain({ r, model, top }: { r: ScenarioResult; model:
       </div>
       {profiled && (
         <p className="footnote">
-          For gaming revenue, supplier and induced jobs change with value added (×{coef(NATIONAL.gambling.increment.va)}), and output changes with output
-          (×{coef(NATIONAL.gambling.increment.output)}). As a result, these jobs are approximately {pct(NATIONAL.gambling.increment.va / NATIONAL.gambling.increment.output - 1, 0)} different
-          from output × jobs per $1M.
+          For gaming revenue, supplier jobs change with value added (×{coef(NATIONAL.gambling.increment.va)}), and supplier output changes with output
+          (×{coef(NATIONAL.gambling.increment.output)}). As a result, supplier jobs are approximately {pct(NATIONAL.gambling.increment.va / NATIONAL.gambling.increment.output - 1, 0)} different
+          from output × jobs per $1M. Induced jobs and output change by the same factor.
         </p>
       )}
     </Explain>

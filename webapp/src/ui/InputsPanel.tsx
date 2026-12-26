@@ -2,10 +2,10 @@ import { useState } from 'react';
 import { STATES } from '../engine/data';
 import { CPI_YEARS, LATEST_CPI_YEAR } from '../engine/prices';
 import {
-  COMP_DEPARTMENTS, DEPARTMENTS, DEPARTMENT_LABELS, GAMING_TAX, PROPERTY_TYPES, compsApplied, defaultAnalysis, isOnline,
+  COMP_DEPARTMENTS, DEPARTMENTS, DEPARTMENT_LABELS, GAMING_TAX, propertySchedule, PROPERTY_TYPES, compsApplied, defaultAnalysis, isOnline,
   type Analysis, type CompDepartment, type Department, type PropertyType, type ScenarioResult,
 } from '../engine/scenario';
-import { hasGamingTax, taxRule, verticalSchedule, type GamingVertical } from '../engine/tax';
+import { hasGamingTax, taxRule, type GamingVertical } from '../engine/tax';
 import { NumberField, Section, Segmented, SelectField, TextField, Toggle } from './fields';
 import { money, pct } from './format';
 
@@ -26,15 +26,18 @@ export function InputsPanel({ analysis: a, update, result }: { analysis: Analysi
   const tribal = a.ownership === 'tribal' && !online;
   const v = vertical(a.propertyType);
   const stateTax = GAMING_TAX.rates[a.state];
-  const schedule = verticalSchedule(stateTax, v);
+  const schedule = propertySchedule(stateTax, a.propertyType);
   const statutory = taxRule(schedule, null, a.gamingTax.slotSharePct);
   const split = !tribal && a.gamingTax.customRate == null && (statutory.kind === 'splitTiered' || statutory.kind === 'splitFlat');
   const set = <K extends keyof Analysis>(k: K, val: Analysis[K]) => update((x) => ({ ...x, [k]: val }));
   const setRevenue = (k: Department | 'total', val: number | null) => update((x) => ({ ...x, revenue: { ...x.revenue, [k]: val } }));
-  const setKnown = (d: Department, k: 'jobs' | 'wages', val: number | null) =>
+  const setKnown = (d: Department | 'total', k: 'jobs' | 'wages', val: number | null) =>
     update((x) => ({ ...x, known: { ...x.known, [d]: { ...x.known[d], [k]: val } } }));
-  const knownCount = DEPARTMENTS.filter((d) => a.known[d].jobs != null || a.known[d].wages != null).length;
   const departments: readonly Department[] = online ? ['gaming'] : DEPARTMENTS;
+  // Total mode takes one whole-property observation; department mode one per department.
+  const knownKeys: readonly (Department | 'total')[] = a.inputMode === 'total' ? ['total'] : departments;
+  const used = (v: number | null) => v != null && v >= 0;
+  const knownCount = knownKeys.filter((d) => used(a.known[d].jobs) || used(a.known[d].wages)).length;
   const revenueTotal = DEPARTMENTS.reduce((s, d) => s + (a.revenue[d] ?? 0), 0);
   const [confirmReset, setConfirmReset] = useState(false);
   const setComp = (d: CompDepartment, val: number | null) => update((x) => ({ ...x, comps: { ...x.comps, [d]: val } }));
@@ -101,6 +104,15 @@ export function InputsPanel({ analysis: a, update, result }: { analysis: Analysi
           onChange={(y) => set('dollarYear', y)}
           hint="The model changes revenue to 2023 dollars (CPI-U) before it calculates jobs."
         />
+        {online && <NumberField label="Share of operations produced in state" unit="%" min={0} max={100}
+          value={a.onlineLocalPct ?? 100} onChange={n => set('onlineLocalPct', n)}
+          hint="Full local production is an upper scenario. At zero only gaming and wager taxes remain. Enter observed in-state staffing below for a positive local share." pinHint />}
+        {a.propertyType === 'ONLINE_SPORTSBOOK' && <>
+          <NumberField label="Annual authorized handle" unit="$M" min={0} value={a.sportsHandle ?? null}
+            onChange={n => set('sportsHandle', n)} hint="Used for federal excise and handle-based state taxes." />
+          {a.state === 'Illinois' && <NumberField label="Annual mobile wagers" unit="millions" min={0}
+            value={a.mobileWagersM ?? null} onChange={n => set('mobileWagersM', n)} />}
+        </>}
       </Section>
 
       {!online && a.inputMode === 'department' && (
@@ -131,7 +143,7 @@ export function InputsPanel({ analysis: a, update, result }: { analysis: Analysi
           <p className="note">{a.state} has no {v === 'land' ? 'commercial casino' : v === 'igaming' ? 'iGaming' : 'sports betting'} tax schedule. To calculate a tax, enter a rate.</p>
         )}
         {a.inputMode === 'total' && !online && (
-          <p className="note">With total revenue only, the model calculates no {tribal ? 'revenue share' : 'gaming tax'}. A rate that you enter here changes only the gaming-tax adjustment of direct labor income.</p>
+          <p className="note">With total revenue only, the model calculates no {tribal ? 'revenue share' : 'gaming tax'}. A custom rate affects modeled gaming compensation and eligible direct jobs.</p>
         )}
         <NumberField
           label={tribal ? 'Revenue share' : 'Custom rate (replaces the schedule)'}
@@ -153,12 +165,13 @@ export function InputsPanel({ analysis: a, update, result }: { analysis: Analysi
       <Section title="Observed jobs and wages" collapsible badge={knownCount ? `${knownCount} entered` : undefined}>
         <p className="note">
           Observed direct jobs and cash wages (W-2 payroll) replace the direct values of the model. Supplier jobs do not change. Induced effects change with labor income.
-          {a.inputMode === 'total' && !online ? ' With total revenue, the model adds the values for all departments.' : ''}
+          {a.inputMode === 'total' && !online ? ' With total revenue, enter values for the whole property.' : ''}
+          {' '}Zero is a value (for example, no staff in the state). Leave a field empty to use the model.
         </p>
         <p className="hint">Jobs: annual average filled jobs. Cash wages: payroll wages, as in QCEW. The model divides cash wages by the QCEW-to-BEA wage ratio of the industry to get labor income.</p>
-        {departments.map((d) => (
+        {knownKeys.map((d) => (
           <fieldset className="pair" key={d}>
-            <legend className="pair-label">{online ? 'Operations' : DEPARTMENT_LABELS[d]}</legend>
+            <legend className="pair-label">{online ? 'Operations' : d === 'total' ? 'Whole property' : DEPARTMENT_LABELS[d]}</legend>
             <NumberField label="Jobs" min={0} value={a.known[d].jobs} onChange={(n) => setKnown(d, 'jobs', n)} />
             <NumberField label="Cash wages" unit="$M" min={0} value={a.known[d].wages} onChange={(n) => setKnown(d, 'wages', n)} />
           </fieldset>

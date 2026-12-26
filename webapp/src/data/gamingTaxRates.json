@@ -193,7 +193,7 @@
           }
         ],
         "effectiveRate": 0.3,
-        "description": "From July 1, 2024, AGR has graduated rates (230 ILCS 45/25-90(d)). Rates are 20% to $30M, 25% for $30-50M, 30% for $50-100M, 35% for $100-200M and 40% above $200M. Online and in-person revenue use separate tiers. Cook County wagers also pay 2%. From July 1, 2025, online wagers also pay $0.25 each for the first 20M wagers and $0.50 after that. The model does not include these charges."
+        "description": "From July 1, 2024, AGR has graduated rates (230 ILCS 45/25-90(d)). Rates are 20% to $30M, 25% for $30-50M, 30% for $50-100M, 35% for $100-200M and 40% above $200M. Online and in-person revenue use separate tiers. Cook County wagers also pay 2%. From July 1, 2025, online wagers also pay $0.25 each for the first 20M wagers and $0.50 after that. Enter the annual mobile wager count for the wager tax. Cook County charges are excluded."
       },
       "lastVerified": "2026-10-20",
       "sources": [
@@ -325,7 +325,8 @@
           }
         ],
         "effectiveRate": 0.28,
-        "description": "The tiered tax on adjusted gross receipts is 20-28%. Most major operators are in the 28% bracket."
+        "additionalRate": 0.0125,
+        "description": "Commercial operators also pay the 1.25% municipal fee. The tiered tax on adjusted gross receipts is 20-28%. Most major operators are in the 28% bracket."
       },
       "hasSportsBetting": true,
       "sportsBetting": {
@@ -335,6 +336,7 @@
       },
       "flatRate": 0.19,
       "additionalRate": 0.0125,
+      "minimumAddOn": 4,
       "lastVerified": "2026-10-17",
       "sources": [
         "https://www.legislature.mi.gov/Laws/MCL?objectName=mcl-432-212",

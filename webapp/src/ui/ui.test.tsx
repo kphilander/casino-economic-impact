@@ -87,3 +87,62 @@ describe('views render', () => {
     expect(total).not.toContain('Complimentaries (optional)');
   });
 });
+
+describe('edge cases of December 2026', () => {
+  test('observed zero direct jobs with wages: the explainer names the BEA-ratio round', async () => {
+    const model = await loadModel('NJ');
+    const a: Analysis = {
+      ...defaultAnalysis(), state: 'New Jersey', propertyType: 'ONLINE_CASINO',
+      revenue: { gaming: 100, food: null, lodging: null, other: null, total: null },
+      known: { ...defaultAnalysis().known, gaming: { jobs: 0, wages: 5 } },
+    };
+    const html = renderToStaticMarkup(<ResultsView r={computeScenario(a, model)!} model={model} />);
+    expect(html).toContain('BEA ratio (wages but no jobs)');
+    expect(html).toContain('A round with wages but no jobs has no average wage');
+  });
+
+  test('a zero-output gaming stream explains itself instead of revenue x coefficient', async () => {
+    const model = await loadModel('PA');
+    const a: Analysis = {
+      ...defaultAnalysis(), state: 'Pennsylvania', propertyType: '713210',
+      known: { ...defaultAnalysis().known, gaming: { jobs: 500, wages: null } },
+      revenue: { gaming: 300, food: 20, lodging: null, other: 5, total: null }, comps: { food: 300, lodging: null, other: null },
+    };
+    const r = computeScenario(a, model)!;
+    // The explainer shows the first stream, which is the zero-output gaming stream.
+    expect(r.streams[0].revenue).toBe(0);
+    const html = renderToStaticMarkup(<ResultsView r={r} model={model} />);
+    expect(html).toContain('no output, because the complimentaries equal or exceed GGR');
+    expect(html).toContain('Direct jobs are observed');
+    // No national rate (tribal) with observed wages: direct jobs are zero, not the rate.
+    const tribal = computeScenario({ ...a, ownership: 'tribal', known: { ...a.known, gaming: { jobs: null, wages: 20 } } }, model)!;
+    const t = renderToStaticMarkup(<ResultsView r={tribal} model={model} />);
+    expect(t).toContain('zero, because the stream has no output and no national rate applies');
+    expect(t).not.toContain('the national rate on all of GGR');
+  });
+
+  test('construction alone renders the construction card only', async () => {
+    const model = await loadModel('NV');
+    const a: Analysis = {
+      ...defaultAnalysis(), revenue: { gaming: null, food: null, lodging: null, other: null, total: null },
+      construction: { enabled: true, cost: 100, localShare: 60, years: 2 },
+    };
+    const r = computeScenario(a, model)!;
+    const html = renderToStaticMarkup(<ResultsView r={r} model={model} />);
+    expect(html).toContain('Construction phase (one time)');
+    expect(html).not.toContain('Economic impact');
+  });
+});
+
+test('zero local production and construction only have usable result views', async () => {
+  const model = await loadModel('NJ');
+  const a: Analysis = { ...defaultAnalysis(), state: 'New Jersey', propertyType:'ONLINE_CASINO', onlineLocalPct:0 };
+  const zero = computeScenario(a, model)!;
+  const markup = renderToStaticMarkup(<ResultsView r={zero} model={model}/>);
+  expect(markup).not.toMatch(/NaN|Infinity/);
+  expect(markup).toContain('No local production');
+  a.revenue.gaming = 0;
+  a.construction = {enabled:true, cost:100, localShare:60, years:2};
+  const build = computeScenario(a, model)!;
+  expect(renderToStaticMarkup(<ResultsView r={build} model={model}/>)).toContain('Job-years');
+});

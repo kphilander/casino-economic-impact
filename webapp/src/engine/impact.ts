@@ -70,17 +70,28 @@ export interface StreamOptions {
    * response (the national casino gaming rate), or null.
    */
   directJobsPerMillion?: number | null;
-  /**
-   * Revenue ($M) that directJobsPerMillion applies to, when it is not the
-   * stream's revenue. Used for a stand-alone casino with complimentaries: the
-   * stream's output is GGR less the comps, but the rate was estimated on total
-   * receipts, which behave like gross win.
-   */
+  /** Pre-transfer receipts for stand-alone casinos with partial employment observations. */
   directJobsRevenue?: number | null;
+  /**
+   * Keep the stream when revenue is zero if it still carries direct jobs of
+   * the national rate (on a separate revenue base) or observed values: a
+   * gaming stream whose GGR is all complimentaries.
+   */
+  keepWithoutOutput?: boolean;
 }
 
+/** An entered observation: zero counts (no in-state staff), null or a negative value does not. */
+const observed = (v: number | null | undefined): v is number => v != null && Number.isFinite(v) && v >= 0;
+
 export function streamImpact(response: Response, revenue: number, o: StreamOptions): Impact | null {
-  if (!(revenue > 0)) return null;
+  const userJobs = observed(o.knownJobs);
+  const jobsRate = !userJobs && o.directJobsPerMillion != null && o.directJobsPerMillion > 0 ? o.directJobsPerMillion : null;
+  const rateRevenue = jobsRate != null && o.directJobsRevenue != null && o.directJobsRevenue >= 0 ? o.directJobsRevenue : revenue;
+  // A stream with no output of its own is kept only if it carries something:
+  // the national rate's direct jobs on a separate revenue base (all of a
+  // stand-alone casino's GGR), or observed jobs or wages.
+  const carries = (jobsRate != null && rateRevenue > 0) || userJobs || observed(o.knownWages);
+  if (!(revenue > 0) && !(revenue === 0 && o.keepWithoutOutput && carries)) return null;
   const t = Object.fromEntries(METRICS.map((m) => [m, Object.fromEntries(
     EFFECTS.map((e) => [e, response[m][e].reduce((s, v) => s + v, 0)]),
   ) as Record<Effect, number>])) as Record<Metric, Record<Effect, number>>;
@@ -93,10 +104,10 @@ export function streamImpact(response: Response, revenue: number, o: StreamOptio
   const factor = o.compensationFactor ?? 1;
   let compDirect: number;
   let compSource: Impact['sources']['compensation'];
-  if (o.knownWages != null && o.knownWages > 0) {
+  if (observed(o.knownWages)) {
     compDirect = o.knownWages / o.cashShare.direct;
     compSource = 'user';
-  } else if (factor !== 1) {
+  } else if (factor !== 1 && modelCompDirect > 0) {
     compDirect = modelCompDirect * factor;
     compSource = 'adjusted';
   } else {
@@ -106,35 +117,38 @@ export function streamImpact(response: Response, revenue: number, o: StreamOptio
   const compIndirect = per('compensation', 'indirect');
 
   // Induced effects are proportional to the household income of the direct
-  // and supplier rounds, so a change in direct compensation rescales them.
-  const modelTypeI = modelCompDirect + compIndirect;
-  const inducedScale = compSource !== 'model' && modelTypeI > 0 ? (compDirect + compIndirect) / modelTypeI : 1;
-  const compInduced = per('compensation', 'induced') * inducedScale;
+  // and supplier rounds (Type I compensation). They are those of the revenue
+  // that would produce this income with the response's labor shares, so a
+  // change in direct compensation rescales them, also for a stream with no
+  // output of its own.
+  const typeIPerRevenue = t.compensation.direct + t.compensation.indirect;
+  const inducedRevenue = compSource === 'model' || !(typeIPerRevenue > 0)
+    ? revenue : (compDirect + compIndirect) / typeIPerRevenue;
+  const inducedScale = compSource !== 'model' && revenue > 0 ? inducedRevenue / revenue : 1;
+  const ind = (m: Metric) => inducedRevenue * t[m].induced;
+  const compInduced = ind('compensation');
 
-  const userJobs = o.knownJobs != null && o.knownJobs > 0;
-  const jobsRate = !userJobs && o.directJobsPerMillion != null && o.directJobsPerMillion > 0 ? o.directJobsPerMillion : null;
-  const rateRevenue = jobsRate != null && o.directJobsRevenue != null && o.directJobsRevenue > 0 ? o.directJobsRevenue : revenue;
   const jobsDirect = userJobs ? o.knownJobs!
     : jobsRate != null ? rateRevenue * o.deflator * jobsRate
       : jobsDollars * t.jobs.direct;
   const jobsIndirect = jobsDollars * t.jobs.indirect;
-  const jobsInduced = jobsDollars * t.jobs.induced * inducedScale;
+  const jobsInduced = inducedRevenue * o.deflator * t.jobs.induced;
   const ripple = jobsIndirect + jobsInduced;
-  const jobsRange: JobsRange | null = o.jobsRange && !userJobs ? {
+  const jobsRange: JobsRange | null = o.jobsRange && !userJobs && jobsDirect > 0 ? {
     direct: [jobsDirect * o.jobsRange.p05, jobsDirect * o.jobsRange.p95],
     total: [jobsDirect * o.jobsRange.p05 + ripple, jobsDirect * o.jobsRange.p95 + ripple],
   } : null;
 
   const rippleJobsByIndustry = response.jobs.indirect.map(
-    (v, i) => jobsDollars * (v + response.jobs.induced[i] * inducedScale),
+    (v, i) => jobsDollars * v + inducedRevenue * o.deflator * response.jobs.induced[i],
   );
   const rippleOutputByIndustry = response.output.indirect.map(
-    (v, i) => revenue * (v + response.output.induced[i] * inducedScale),
+    (v, i) => revenue * v + inducedRevenue * response.output.induced[i],
   );
 
   return {
-    output: effects(revenue, per('output', 'indirect'), per('output', 'induced') * inducedScale),
-    gdp: effects(per('va', 'direct'), per('va', 'indirect'), per('va', 'induced') * inducedScale),
+    output: effects(revenue, per('output', 'indirect'), ind('output')),
+    gdp: effects(per('va', 'direct'), per('va', 'indirect'), ind('va')),
     compensation: effects(compDirect, compIndirect, compInduced),
     cashWages: effects(
       compSource === 'user' ? o.knownWages! : compDirect * o.cashShare.direct,
@@ -145,9 +159,9 @@ export function streamImpact(response: Response, revenue: number, o: StreamOptio
     fte: effects(
       userJobs || jobsRate != null ? jobsDirect * o.directFtePerJob : jobsDollars * t.fte.direct,
       jobsDollars * t.fte.indirect,
-      jobsDollars * t.fte.induced * inducedScale,
+      inducedRevenue * o.deflator * t.fte.induced,
     ),
-    topi: effects(per('topi', 'direct'), per('topi', 'indirect'), per('topi', 'induced') * inducedScale),
+    topi: effects(per('topi', 'direct'), per('topi', 'indirect'), ind('topi')),
     sources: { jobs: userJobs ? 'user' : jobsRate != null ? 'rate' : 'model', compensation: compSource },
     compensationAdjustment: compSource === 'adjusted' ? { factor, modelDirect: modelCompDirect } : null,
     jobsRange,
@@ -165,7 +179,7 @@ export function streamImpact(response: Response, revenue: number, o: StreamOptio
 }
 
 /** Sum impacts metric by metric. Ranges add, using point values where a stream has none. */
-export function addImpacts(list: Impact[]): Omit<Impact, 'sources' | 'compensationAdjustment' | 'inducedScale' | 'basis'> {
+export function addImpacts(list: Impact[], industryCount = 0): Omit<Impact, 'sources' | 'compensationAdjustment' | 'inducedScale' | 'basis'> {
   const out = Object.fromEntries(IMPACT_METRICS.map((m) => [m, zeroEffects()])) as Record<ImpactMetric, Effects>;
   for (const imp of list) {
     for (const m of IMPACT_METRICS) for (const e of [...EFFECTS, 'total'] as const) out[m][e] += imp[m][e];
@@ -178,7 +192,7 @@ export function addImpacts(list: Impact[]): Omit<Impact, 'sources' | 'compensati
       total: [acc.total[0] + r.total[0], acc.total[1] + r.total[1]],
     };
   }, { direct: [0, 0], total: [0, 0] }) : null;
-  const n = list[0]?.rippleJobsByIndustry.length ?? 0;
+  const n = list[0]?.rippleJobsByIndustry.length ?? industryCount;
   const rippleJobsByIndustry = new Float64Array(n);
   const rippleOutputByIndustry = new Float64Array(n);
   for (const imp of list) {

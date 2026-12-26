@@ -89,18 +89,12 @@ gambling_multipliers <- employment_multipliers %>%
       (Parent_Type_I_Tax - Parent_Direct_Tax_Coef) *
       gambling_ratio$topi_indirect_ratio,
 
-    # USEEIO supplies an open Type I model. Apply its documented supplier-side
-    # ratios to the StateIO-induced increments instead of inventing a separate,
-    # untraceable calibration.
-    Type_II_Output = Type_I_Output +
-      (Type_II_Output - Parent_Type_I_Output) *
-      gambling_ratio$output_indirect_ratio,
-    Type_II_VA = Type_I_VA +
-      (Type_II_VA - Parent_Type_I_VA) * gambling_ratio$va_indirect_ratio,
-    Type_II_Wage = Type_I_Wage +
-      (Type_II_Wage - Parent_Type_I_Wage) * gambling_ratio$wage_indirect_ratio,
-    Type_II_Tax = Type_I_Tax +
-      (Type_II_Tax - Parent_Type_I_Tax) * gambling_ratio$topi_indirect_ratio,
+    # Same household technology. All induced effects change with Type I compensation.
+    Parent_Income_Scale = Type_I_Wage / Parent_Type_I_Wage,
+    Type_II_Output = Type_I_Output + (Type_II_Output - Parent_Type_I_Output) * Parent_Income_Scale,
+    Type_II_VA = Type_I_VA + (Type_II_VA - Parent_Type_I_VA) * Parent_Income_Scale,
+    Type_II_Wage = Type_I_Wage + (Type_II_Wage - Parent_Type_I_Wage) * Parent_Income_Scale,
+    Type_II_Tax = Type_I_Tax + (Type_II_Tax - Parent_Type_I_Tax) * Parent_Income_Scale,
 
     VA_M = Industry_Output_M * Direct_VA_Coef,
     Direct_Jobs_Per_1M_Output = Parent_Direct_Jobs_Per_1M_Output *

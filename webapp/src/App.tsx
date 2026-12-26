@@ -84,9 +84,11 @@ export function App() {
   const [announcement, setAnnouncement] = useState('');
   useEffect(() => {
     if (!result) return;
-    const t = setTimeout(() => setAnnouncement(
-      `Results updated: ${jobs(result.totals.jobs.total)} jobs, ${money(result.totals.gdp.total)} GDP, ${money(result.fiscal.totals.all.total)} tax revenue.`,
-    ), 800);
+    const c = result.construction;
+    const text = result.streams.length === 0 && c
+      ? `Results updated: construction supports ${jobs(c.impact.jobs.total)} job-years and ${money(c.impact.gdp.total)} GDP.`
+      : `Results updated: ${jobs(result.totals.jobs.total)} jobs, ${money(result.totals.gdp.total)} GDP, ${money(result.fiscal.totals.all.total)} tax revenue.`;
+    const t = setTimeout(() => setAnnouncement(text), 800);
     return () => clearTimeout(t);
   }, [result]);
 
@@ -111,6 +113,7 @@ export function App() {
       onRemove={(id) => setScenarios((p) => p.filter((s) => s.id !== id))}
       onLoad={(a) => { setAnalysis(structuredClone(a)); setTab('results'); }} />;
   } else if (!viewResult) body = <p className="empty">To see the economic impact, enter annual revenue.</p>;
+  else if (tab === 'sensitivity' && viewResult.streams.length === 0) body = <p className="empty">To see the sensitivity of operating impacts, enter annual revenue.</p>;
   else if (tab === 'sensitivity') body = <SensitivityView analysis={viewResult.analysis} model={viewModel} result={viewResult} />;
   else body = <ResultsView r={viewResult} model={viewModel} />;
 

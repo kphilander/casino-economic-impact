@@ -96,12 +96,17 @@ describe('engine reproduces the R pipeline multipliers', () => {
     expect(r.rows).toBe(50);
   });
 
+  // R scales already-rounded 713 multipliers; ratios are at most ~1.05. Its
+  // induced scale is Type_I_Wage / 713 Type_I_Wage, both read at 4 decimals,
+  // which puts up to ~2e-4 relative error on induced effects: under 6e-5 jobs
+  // per $1M. A wrong induced rule would differ by 1-15%.
+  const TYPE_II_JOBS = 6e-5;
+
   test('gambling 7132 from 713 and USEEIO ratios (gambling_multipliers_2023.csv)', async () => {
-    // R scales already-rounded 713 multipliers; ratios are at most ~1.05.
     const r = await maxDiffs('gambling_multipliers_2023.csv', () => 'gambling', {
       ...rounding(5.5e-5, 6e-7),
-      Type_I_Jobs_Per_1M_Output: 3e-6, Type_II_Jobs_Per_1M_Output: 3e-6,
-      Type_I_FTE_Per_1M_Output: 3e-6, Type_II_FTE_Per_1M_Output: 3e-6,
+      Type_I_Jobs_Per_1M_Output: 3e-6, Type_II_Jobs_Per_1M_Output: TYPE_II_JOBS,
+      Type_I_FTE_Per_1M_Output: 3e-6, Type_II_FTE_Per_1M_Output: TYPE_II_JOBS,
     });
     expect(r.rows).toBe(50);
   });
@@ -109,8 +114,8 @@ describe('engine reproduces the R pipeline multipliers', () => {
   test('online gambling (online_gambling_multipliers_2023.csv)', async () => {
     const r = await maxDiffs('online_gambling_multipliers_2023.csv', () => 'online', {
       ...rounding(5.5e-5, 6e-7),
-      Type_I_Jobs_Per_1M_Output: 3e-6, Type_II_Jobs_Per_1M_Output: 3e-6,
-      Type_I_FTE_Per_1M_Output: 3e-6, Type_II_FTE_Per_1M_Output: 3e-6,
+      Type_I_Jobs_Per_1M_Output: 3e-6, Type_II_Jobs_Per_1M_Output: TYPE_II_JOBS,
+      Type_I_FTE_Per_1M_Output: 3e-6, Type_II_FTE_Per_1M_Output: TYPE_II_JOBS,
     });
     expect(r.rows).toBe(50);
   });

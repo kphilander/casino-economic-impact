@@ -351,6 +351,10 @@ calculate_state_multipliers <- function(state_name, state_abbrev,
     # commodities only, so pce / pce_all_2019 keeps the in-state part.
     hs <- household_spending_data[household_spending_data$state_name == state_name, ]
     if (nrow(hs) != 1L) stop("No household spending share for ", state_name)
+    # Exclude the rest-of-world adjustment, preserving net local spending.
+    net_local <- sum(pce)
+    pce[names(pce) == "Other"] <- 0
+    if (sum(pce) > 0) pce <- pce * net_local / sum(pce)
     hh_col_com <- hs$household_spending_share * pce / hs$pce_all_2019
     hh_col_com[is.na(hh_col_com)] <- 0
     hh_col_com[is.infinite(hh_col_com)] <- 0

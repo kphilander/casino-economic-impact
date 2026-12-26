@@ -276,6 +276,11 @@ for state, by_vertical in DESCRIPTIONS.items():
     for vertical, text in by_vertical.items():
         (R[state] if vertical == "land" else R[state][vertical])["description"] = text
 
+# Preserve fee corrections during a full schedule rebuild.
+R["Michigan"]["minimumAddOn"] = 4
+R["Michigan"]["iGaming"]["additionalRate"] = 0.0125
 with open(PATH, "w") as fh:
     fh.write(json.dumps(data, indent=2, ensure_ascii=True))
+from shutil import copyfile
+copyfile(PATH, "gaming_tax_rates_frontend.json")
 print("verified", sum(1 for v in R.values() if v.get("lastVerified") in (VERIFIED, REVERIFIED)), "states")
